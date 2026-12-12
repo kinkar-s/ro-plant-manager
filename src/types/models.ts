@@ -237,8 +237,7 @@ export interface InventoryItem {
   unit: InventoryUnit;
   currentStock: number;
   minStockAlert: number;
-  imageUrl?: string | null;
-  imagePath?: string | null;
+  imageUrl?: string | null; // Small compressed Base64 Data URI (stored in Firestore — free)
   notes?: string;
   status: RecordStatus;
   createdBy: string;

@@ -8,6 +8,10 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { useAppTheme, useI18n } from "@/context/SettingsContext";
 import {
+    pickImageFromCamera,
+    pickImageFromGallery,
+} from "@/services/imageService";
+import {
     createInventoryItem,
     DEFAULT_INVENTORY_CATEGORIES,
     getInventoryItemById,
@@ -15,10 +19,6 @@ import {
     InventoryServiceError,
     updateInventoryItem,
 } from "@/services/inventoryService";
-import {
-    pickImageFromCamera,
-    pickImageFromGallery,
-} from "@/services/storageService";
 import { InventoryUnit, RecordStatus } from "@/types/models";
 import { showNotice } from "@/utils/alerts";
 import { Ionicons } from "@expo/vector-icons";
@@ -54,9 +54,6 @@ export default function InventoryItemFormScreen() {
 
   // Image state
   const [existingImageUrl, setExistingImageUrl] = useState<string | null>(null);
-  const [existingImagePath, setExistingImagePath] = useState<string | null>(
-    null,
-  );
   const [localImageUri, setLocalImageUri] = useState<string | null>(null);
   const [removeExistingImage, setRemoveExistingImage] = useState(false);
 
@@ -73,7 +70,6 @@ export default function InventoryItemFormScreen() {
           setNotes(existing.notes ?? "");
           setStatus(existing.status);
           setExistingImageUrl(existing.imageUrl ?? null);
-          setExistingImagePath(existing.imagePath ?? null);
         }
       } finally {
         setLoading(false);
@@ -145,7 +141,6 @@ export default function InventoryItemFormScreen() {
         localImageUri,
         removeExistingImage,
         existingImageUrl,
-        existingImagePath,
       };
       if (isEdit && itemId) {
         await updateInventoryItem(itemId, payload, session);

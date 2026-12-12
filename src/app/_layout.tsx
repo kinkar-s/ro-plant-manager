@@ -1,6 +1,7 @@
 import { GlobalMessageHost } from "@/components/ui/GlobalMessageHost";
 import { AuthProvider } from "@/context/AuthContext";
 import { SettingsProvider, useAppTheme } from "@/context/SettingsContext";
+import { SyncProvider } from "@/context/SyncContext";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -29,6 +30,8 @@ function AppNavigator() {
         <Stack.Screen name="plants/unit-form" />
         <Stack.Screen name="store/item-form" />
         <Stack.Screen name="store/[itemId]" />
+        <Stack.Screen name="maintenance/log-visit" />
+        <Stack.Screen name="maintenance/[maintenanceId]" />
       </Stack>
     </>
   );
@@ -39,8 +42,10 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <SettingsProvider>
         <AuthProvider>
-          <AppNavigator />
-          <GlobalMessageHost />
+          <SyncProvider>
+            <AppNavigator />
+            <GlobalMessageHost />
+          </SyncProvider>
         </AuthProvider>
       </SettingsProvider>
     </SafeAreaProvider>

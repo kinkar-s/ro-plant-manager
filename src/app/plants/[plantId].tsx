@@ -351,6 +351,18 @@ export default function PlantDetailScreen() {
                           {isAdmin ? (
                             <View style={{ marginTop: 12 }}>
                               <AppButton
+                                label={t("logVisitBtn")}
+                                onPress={() =>
+                                  router.push({
+                                    pathname: "/maintenance/log-visit",
+                                    params: {
+                                      plantId: plant.plantId,
+                                      unitId: unit.unitId,
+                                    },
+                                  } as never)
+                                }
+                              />
+                              <AppButton
                                 label={t("editUnit")}
                                 variant="outline"
                                 onPress={() =>

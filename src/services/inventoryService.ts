@@ -3,10 +3,6 @@ import { COLLECTIONS } from "@/constants/collections";
 import type { TranslationKey } from "@/constants/i18n";
 import { logAdminActivity } from "@/services/activityLogService";
 import {
-    deleteStorageFile,
-    uploadInventoryPartImage,
-} from "@/services/storageService";
-import {
     InventoryItem,
     InventoryUnit,
     LocalUserSession,
@@ -16,6 +12,7 @@ import {
 } from "@/types/models";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
+    addDoc,
     collection,
     doc,
     getDoc,
@@ -23,11 +20,11 @@ import {
     query,
     runTransaction,
     serverTimestamp,
-    setDoc,
     Timestamp,
     updateDoc,
-    where
+    where,
 } from "firebase/firestore";
+import { ImageProcessError, prepareSmallImageDataUri } from "./imageService";
 
 const INVENTORY_CACHE_KEY = "ro_active_inventory_cache_v1";
 
@@ -104,7 +101,20 @@ export interface InventoryItemFormInput {
   localImageUri?: string | null;
   removeExistingImage?: boolean;
   existingImageUrl?: string | null;
-  existingImagePath?: string | null;
+}
+
+async function resolveCompressedImage(
+  localImageUri?: string | null,
+): Promise<string | null> {
+  if (!localImageUri) return null;
+  try {
+    return await prepareSmallImageDataUri(localImageUri);
+  } catch (err) {
+    if (err instanceof ImageProcessError && err.code === "too_large") {
+      throw new InventoryServiceError("errImageTooLarge");
+    }
+    throw new InventoryServiceError("errImageProcess");
+  }
 }
 
 export async function createInventoryItem(
@@ -114,24 +124,7 @@ export async function createInventoryItem(
   const itemName = input.itemName.trim();
   if (!itemName) throw new InventoryServiceError("errRequiredField");
 
-  // Pre-generate doc ID so the Storage path matches the exact itemId
-  const itemRef = doc(collection(db, COLLECTIONS.INVENTORY_ITEMS));
-
-  let imageUrl: string | null = null;
-  let imagePath: string | null = null;
-
-  if (input.localImageUri) {
-    try {
-      const uploaded = await uploadInventoryPartImage(
-        itemRef.id,
-        input.localImageUri,
-      );
-      imageUrl = uploaded.imageUrl;
-      imagePath = uploaded.imagePath;
-    } catch {
-      throw new InventoryServiceError("errImageUpload");
-    }
-  }
+  const imageUrl = await resolveCompressedImage(input.localImageUri);
 
   const payload = {
     itemName,
@@ -140,7 +133,6 @@ export async function createInventoryItem(
     currentStock: 0,
     minStockAlert: Math.max(0, Number(input.minStockAlert) || 0),
     imageUrl,
-    imagePath,
     notes: input.notes?.trim() || "",
     status: input.status,
     createdBy: actor.userId,
@@ -149,7 +141,10 @@ export async function createInventoryItem(
     updatedAt: serverTimestamp(),
   };
 
-  await setDoc(itemRef, payload);
+  const ref = await addDoc(
+    collection(db, COLLECTIONS.INVENTORY_ITEMS),
+    payload,
+  );
   await logAdminActivity(
     actor,
     "PART_CREATED",
@@ -158,7 +153,7 @@ export async function createInventoryItem(
 
   return {
     ...payload,
-    itemId: itemRef.id,
+    itemId: ref.id,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
@@ -173,25 +168,11 @@ export async function updateInventoryItem(
   if (!itemName) throw new InventoryServiceError("errRequiredField");
 
   let nextImageUrl = input.existingImageUrl ?? null;
-  let nextImagePath = input.existingImagePath ?? null;
-  let oldPathToDelete: string | null = null;
 
   if (input.localImageUri) {
-    try {
-      const uploaded = await uploadInventoryPartImage(
-        itemId,
-        input.localImageUri,
-      );
-      oldPathToDelete = input.existingImagePath ?? null;
-      nextImageUrl = uploaded.imageUrl;
-      nextImagePath = uploaded.imagePath;
-    } catch {
-      throw new InventoryServiceError("errImageUpload");
-    }
+    nextImageUrl = await resolveCompressedImage(input.localImageUri);
   } else if (input.removeExistingImage) {
-    oldPathToDelete = input.existingImagePath ?? null;
     nextImageUrl = null;
-    nextImagePath = null;
   }
 
   await updateDoc(doc(db, COLLECTIONS.INVENTORY_ITEMS, itemId), {
@@ -200,16 +181,11 @@ export async function updateInventoryItem(
     unit: input.unit,
     minStockAlert: Math.max(0, Number(input.minStockAlert) || 0),
     imageUrl: nextImageUrl,
-    imagePath: nextImagePath,
     notes: input.notes?.trim() || "",
     status: input.status,
     updatedBy: actor.userId,
     updatedAt: serverTimestamp(),
   });
-
-  if (oldPathToDelete) {
-    void deleteStorageFile(oldPathToDelete);
-  }
 
   await logAdminActivity(
     actor,
@@ -217,7 +193,6 @@ export async function updateInventoryItem(
     `Updated store part "${itemName}" (${input.status})`,
   );
 }
-
 // ============================================================================
 // ATOMIC STOCK MOVEMENTS (runTransaction -> inventoryItems + stockHistory)
 // ============================================================================
