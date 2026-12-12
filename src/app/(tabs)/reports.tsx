@@ -1,0 +1,136 @@
+import {
+    AppButton,
+    AppCard,
+    AppScreen,
+    IconCircle,
+    SelectChip,
+} from "@/components/ui/BaseUI";
+import { LANGUAGES } from "@/constants/i18n";
+import type { ThemeMode } from "@/constants/theme";
+import { useAuth } from "@/context/AuthContext";
+import { useAppTheme, useI18n } from "@/context/SettingsContext";
+import { router } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { confirmAction } from "@/utils/alerts";
+
+export default function AdminMoreScreen() {
+  const { session, logout } = useAuth();
+  const { colors, themeMode, setThemeMode } = useAppTheme();
+  const { language, setLanguage, t } = useI18n();
+
+  const themes: { mode: ThemeMode; label: string }[] = [
+    { mode: "light", label: t("themeLight") },
+    { mode: "dark", label: t("themeDark") },
+    { mode: "system", label: t("themeSystem") },
+  ];
+
+  const handleLogout = () => {
+    confirmAction(
+      t("logoutConfirmTitle"),
+      t("logoutConfirmMsg"),
+      t("logoutButton"),
+      t("cancel"),
+      async () => {
+        await logout();
+        router.replace("/login");
+      },
+    );
+  };
+
+  return (
+    <AppScreen>
+      <Text style={[styles.title, { color: colors.text }]}>
+        {t("tabReports")}
+      </Text>
+
+      <AppCard>
+        <Text style={[styles.name, { color: colors.text }]}>
+          {session?.fullName}
+        </Text>
+        <Text style={[styles.meta, { color: colors.textMuted }]}>
+          {session?.mobileNumber} • {t("roleAdmin")}
+        </Text>
+      </AppCard>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("actionManageUsers")}
+        onPress={() => router.push("/users" as never)}
+        style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
+      >
+        <AppCard style={styles.menuCard}>
+          <IconCircle icon="people-outline" variant="soft" size={42} />
+          <View style={styles.menuDetails}>
+            <Text style={[styles.menuTitle, { color: colors.text }]}>
+              {t("actionManageUsers")}
+            </Text>
+            <Text style={[styles.menuSubtitle, { color: colors.textMuted }]}>
+              {t("userMgmtSubtitle")}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
+        </AppCard>
+      </Pressable>
+
+      <AppCard>
+        <Text style={[styles.label, { color: colors.text }]}>
+          {t("actionReports")}
+        </Text>
+        <Text style={{ color: colors.textMuted, fontSize: 13 }}>
+          {t("comingNextPhase")}
+        </Text>
+      </AppCard>
+
+      <AppCard>
+        <Text style={[styles.label, { color: colors.text }]}>
+          {t("languageLabel")}
+        </Text>
+        <View style={styles.row}>
+          {LANGUAGES.map((item) => (
+            <SelectChip
+              key={item.code}
+              label={item.nativeLabel}
+              selected={language === item.code}
+              onPress={() => void setLanguage(item.code)}
+            />
+          ))}
+        </View>
+      </AppCard>
+
+      <AppCard>
+        <Text style={[styles.label, { color: colors.text }]}>
+          {t("themeLabel")}
+        </Text>
+        <View style={styles.row}>
+          {themes.map((item) => (
+            <SelectChip
+              key={item.mode}
+              label={item.label}
+              selected={themeMode === item.mode}
+              onPress={() => void setThemeMode(item.mode)}
+            />
+          ))}
+        </View>
+      </AppCard>
+
+      <AppButton
+        label={t("logoutButton")}
+        variant="danger"
+        onPress={handleLogout}
+      />
+    </AppScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  title: { fontSize: 22, fontWeight: "800", marginBottom: 14 },
+  name: { fontSize: 18, fontWeight: "800" },
+  meta: { fontSize: 13, marginTop: 4 },
+  label: { fontSize: 14, fontWeight: "800", marginBottom: 8 },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  menuCard: { flexDirection: "row", alignItems: "center", gap: 12 },
+  menuDetails: { flex: 1 },
+  menuTitle: { fontSize: 15, fontWeight: "800" },
+  menuSubtitle: { fontSize: 12, marginTop: 2 },
+});

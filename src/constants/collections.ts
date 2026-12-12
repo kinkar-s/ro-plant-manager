@@ -1,0 +1,15 @@
+export const COLLECTIONS = {
+  USERS: "users",
+  CLIENTS: "clients",
+  LOCATIONS: "locations",
+  PLANTS: "plants",
+  PLANT_UNITS: "plantUnits",
+  PLANT_ASSIGNMENTS: "plantAssignments",
+  INVENTORY_ITEMS: "inventoryItems",
+  STOCK_HISTORY: "stockHistory",
+  MAINTENANCE_LOGS: "maintenanceLogs",
+  APP_SETTINGS: "appSettings",
+  COUNTERS: "counters",
+  ACTIVITY_LOGS: "activityLogs",
+  DEVICE_GUIDES: "deviceGuides",
+} as const;

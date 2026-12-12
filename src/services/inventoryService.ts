@@ -1,0 +1,351 @@
+import { db } from "@/config/firebase";
+import { COLLECTIONS } from "@/constants/collections";
+import type { TranslationKey } from "@/constants/i18n";
+import { logAdminActivity } from "@/services/activityLogService";
+import {
+    deleteStorageFile,
+    uploadInventoryPartImage,
+} from "@/services/storageService";
+import {
+    InventoryItem,
+    InventoryUnit,
+    LocalUserSession,
+    RecordStatus,
+    StockHistoryEntry,
+    StockMovementType,
+} from "@/types/models";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import {
+    collection,
+    doc,
+    getDoc,
+    getDocs,
+    query,
+    runTransaction,
+    serverTimestamp,
+    setDoc,
+    Timestamp,
+    updateDoc,
+    where
+} from "firebase/firestore";
+
+const INVENTORY_CACHE_KEY = "ro_active_inventory_cache_v1";
+
+export const DEFAULT_INVENTORY_CATEGORIES = [
+  "Filter",
+  "Membrane",
+  "Chemical",
+  "Pump & Valve",
+  "Electrical",
+  "Other",
+] as const;
+
+export const INVENTORY_UNITS: InventoryUnit[] = [
+  "Pcs",
+  "Liters",
+  "Kg",
+  "Sets",
+  "Meters",
+  "Boxes",
+];
+
+export class InventoryServiceError extends Error {
+  constructor(public readonly translationKey: TranslationKey) {
+    super(translationKey);
+    this.name = "InventoryServiceError";
+  }
+}
+
+export function getTimestampMillis(
+  value: Timestamp | string | undefined,
+): number {
+  if (!value) return 0;
+  if (typeof value === "string") {
+    const parsed = Date.parse(value);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  if (typeof value.toMillis === "function") {
+    return value.toMillis();
+  }
+  return 0;
+}
+
+// ============================================================================
+// INVENTORY ITEMS (Dynamic Store Parts)
+// ============================================================================
+export async function getAllInventoryItems(): Promise<InventoryItem[]> {
+  const snap = await getDocs(collection(db, COLLECTIONS.INVENTORY_ITEMS));
+  return snap.docs
+    .map((d) => ({
+      ...(d.data() as Omit<InventoryItem, "itemId">),
+      itemId: d.id,
+    }))
+    .sort((a, b) => a.itemName.localeCompare(b.itemName));
+}
+
+export async function getInventoryItemById(
+  itemId: string,
+): Promise<InventoryItem | null> {
+  const snap = await getDoc(doc(db, COLLECTIONS.INVENTORY_ITEMS, itemId));
+  if (!snap.exists()) return null;
+  return {
+    ...(snap.data() as Omit<InventoryItem, "itemId">),
+    itemId: snap.id,
+  };
+}
+
+export interface InventoryItemFormInput {
+  itemName: string;
+  category?: string;
+  unit: InventoryUnit;
+  minStockAlert: number;
+  notes?: string;
+  status: RecordStatus;
+  localImageUri?: string | null;
+  removeExistingImage?: boolean;
+  existingImageUrl?: string | null;
+  existingImagePath?: string | null;
+}
+
+export async function createInventoryItem(
+  input: InventoryItemFormInput,
+  actor: LocalUserSession,
+): Promise<InventoryItem> {
+  const itemName = input.itemName.trim();
+  if (!itemName) throw new InventoryServiceError("errRequiredField");
+
+  // Pre-generate doc ID so the Storage path matches the exact itemId
+  const itemRef = doc(collection(db, COLLECTIONS.INVENTORY_ITEMS));
+
+  let imageUrl: string | null = null;
+  let imagePath: string | null = null;
+
+  if (input.localImageUri) {
+    try {
+      const uploaded = await uploadInventoryPartImage(
+        itemRef.id,
+        input.localImageUri,
+      );
+      imageUrl = uploaded.imageUrl;
+      imagePath = uploaded.imagePath;
+    } catch {
+      throw new InventoryServiceError("errImageUpload");
+    }
+  }
+
+  const payload = {
+    itemName,
+    category: input.category?.trim() || "Other",
+    unit: input.unit,
+    currentStock: 0,
+    minStockAlert: Math.max(0, Number(input.minStockAlert) || 0),
+    imageUrl,
+    imagePath,
+    notes: input.notes?.trim() || "",
+    status: input.status,
+    createdBy: actor.userId,
+    createdAt: serverTimestamp(),
+    updatedBy: actor.userId,
+    updatedAt: serverTimestamp(),
+  };
+
+  await setDoc(itemRef, payload);
+  await logAdminActivity(
+    actor,
+    "PART_CREATED",
+    `Created store part "${itemName}" (${input.unit})`,
+  );
+
+  return {
+    ...payload,
+    itemId: itemRef.id,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export async function updateInventoryItem(
+  itemId: string,
+  input: InventoryItemFormInput,
+  actor: LocalUserSession,
+): Promise<void> {
+  const itemName = input.itemName.trim();
+  if (!itemName) throw new InventoryServiceError("errRequiredField");
+
+  let nextImageUrl = input.existingImageUrl ?? null;
+  let nextImagePath = input.existingImagePath ?? null;
+  let oldPathToDelete: string | null = null;
+
+  if (input.localImageUri) {
+    try {
+      const uploaded = await uploadInventoryPartImage(
+        itemId,
+        input.localImageUri,
+      );
+      oldPathToDelete = input.existingImagePath ?? null;
+      nextImageUrl = uploaded.imageUrl;
+      nextImagePath = uploaded.imagePath;
+    } catch {
+      throw new InventoryServiceError("errImageUpload");
+    }
+  } else if (input.removeExistingImage) {
+    oldPathToDelete = input.existingImagePath ?? null;
+    nextImageUrl = null;
+    nextImagePath = null;
+  }
+
+  await updateDoc(doc(db, COLLECTIONS.INVENTORY_ITEMS, itemId), {
+    itemName,
+    category: input.category?.trim() || "Other",
+    unit: input.unit,
+    minStockAlert: Math.max(0, Number(input.minStockAlert) || 0),
+    imageUrl: nextImageUrl,
+    imagePath: nextImagePath,
+    notes: input.notes?.trim() || "",
+    status: input.status,
+    updatedBy: actor.userId,
+    updatedAt: serverTimestamp(),
+  });
+
+  if (oldPathToDelete) {
+    void deleteStorageFile(oldPathToDelete);
+  }
+
+  await logAdminActivity(
+    actor,
+    "PART_UPDATED",
+    `Updated store part "${itemName}" (${input.status})`,
+  );
+}
+
+// ============================================================================
+// ATOMIC STOCK MOVEMENTS (runTransaction -> inventoryItems + stockHistory)
+// ============================================================================
+export interface StockMovementInput {
+  itemId: string;
+  type: Exclude<StockMovementType, "USED">;
+  quantity?: number; // Required for IN, OUT, DAMAGED
+  newActualStock?: number; // Required for ADJUST
+  plantId?: string;
+  plantName?: string;
+  remarks?: string;
+}
+
+export async function recordManualStockMovement(
+  input: StockMovementInput,
+  actor: LocalUserSession,
+): Promise<{
+  previousStock: number;
+  newStock: number;
+  entry: StockHistoryEntry;
+}> {
+  const itemRef = doc(db, COLLECTIONS.INVENTORY_ITEMS, input.itemId);
+  const historyRef = doc(collection(db, COLLECTIONS.STOCK_HISTORY));
+
+  const txResult = await runTransaction(db, async (tx) => {
+    const itemSnap = await tx.get(itemRef);
+    if (!itemSnap.exists()) {
+      throw new InventoryServiceError("errPartNotFound");
+    }
+
+    const item = itemSnap.data() as Omit<InventoryItem, "itemId">;
+    const previousStock = Number(item.currentStock ?? 0);
+    let newStock = previousStock;
+    let movedQuantity = 0;
+
+    if (input.type === "ADJUST") {
+      const target = Number(input.newActualStock);
+      if (!Number.isFinite(target) || target < 0) {
+        throw new InventoryServiceError("errInsufficientStock");
+      }
+      if (target === previousStock) {
+        throw new InventoryServiceError("errNoStockChange");
+      }
+      newStock = target;
+      movedQuantity = Math.abs(target - previousStock);
+    } else {
+      const qty = Number(input.quantity);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        throw new InventoryServiceError("errInvalidQuantity");
+      }
+      movedQuantity = qty;
+      newStock =
+        input.type === "IN" ? previousStock + qty : previousStock - qty;
+
+      if (newStock < 0) {
+        throw new InventoryServiceError("errInsufficientStock");
+      }
+    }
+
+    tx.update(itemRef, {
+      currentStock: newStock,
+      updatedBy: actor.userId,
+      updatedAt: serverTimestamp(),
+    });
+
+    const historyPayload = {
+      itemId: input.itemId,
+      itemName: item.itemName,
+      type: input.type,
+      quantity: movedQuantity,
+      previousStock,
+      newStock,
+      ...(input.plantId
+        ? { plantId: input.plantId, plantName: input.plantName ?? "" }
+        : {}),
+      remarks: input.remarks?.trim() || "",
+      performedByUserId: actor.userId,
+      performedByName: actor.fullName,
+      performedByRole: actor.role,
+      createdAt: serverTimestamp(),
+    };
+
+    tx.set(historyRef, historyPayload);
+
+    return {
+      previousStock,
+      newStock,
+      entry: {
+        ...historyPayload,
+        historyId: historyRef.id,
+        createdAt: new Date().toISOString(),
+      } as StockHistoryEntry,
+    };
+  });
+
+  return txResult;
+}
+
+export async function getStockHistoryByItem(
+  itemId: string,
+): Promise<StockHistoryEntry[]> {
+  const q = query(
+    collection(db, COLLECTIONS.STOCK_HISTORY),
+    where("itemId", "==", itemId),
+  );
+  const snap = await getDocs(q);
+  return snap.docs
+    .map((d) => ({
+      ...(d.data() as Omit<StockHistoryEntry, "historyId">),
+      historyId: d.id,
+    }))
+    .sort(
+      (a, b) =>
+        getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt),
+    );
+}
+
+// ============================================================================
+// OFFLINE ACTIVE INVENTORY CACHE (Used by Module 4 Maintenance offline picker)
+// ============================================================================
+export async function fetchAndCacheActiveInventory(): Promise<InventoryItem[]> {
+  const all = await getAllInventoryItems();
+  const active = all.filter((item) => item.status === "active");
+  await AsyncStorage.setItem(INVENTORY_CACHE_KEY, JSON.stringify(active));
+  return active;
+}
+
+export async function getCachedActiveInventory(): Promise<InventoryItem[]> {
+  const raw = await AsyncStorage.getItem(INVENTORY_CACHE_KEY);
+  return raw ? (JSON.parse(raw) as InventoryItem[]) : [];
+}

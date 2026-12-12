@@ -1,0 +1,48 @@
+import { GlobalMessageHost } from "@/components/ui/GlobalMessageHost";
+import { AuthProvider } from "@/context/AuthContext";
+import { SettingsProvider, useAppTheme } from "@/context/SettingsContext";
+import { Stack } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+
+function AppNavigator() {
+  const { isDark, colors } = useAppTheme();
+
+  return (
+    <>
+      <StatusBar style={isDark ? "light" : "dark"} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.background },
+        }}
+      >
+        <Stack.Screen name="users/index" />
+        <Stack.Screen name="users/form" />
+        <Stack.Screen name="index" />
+        <Stack.Screen name="login" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="plants/client-form" />
+        <Stack.Screen name="plants/location-form" />
+        <Stack.Screen name="plants/plant-form" />
+        <Stack.Screen name="plants/[plantId]" />
+        <Stack.Screen name="plants/unit-form" />
+        <Stack.Screen name="store/item-form" />
+        <Stack.Screen name="store/[itemId]" />
+      </Stack>
+    </>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <SafeAreaProvider>
+      <SettingsProvider>
+        <AuthProvider>
+          <AppNavigator />
+          <GlobalMessageHost />
+        </AuthProvider>
+      </SettingsProvider>
+    </SafeAreaProvider>
+  );
+}
