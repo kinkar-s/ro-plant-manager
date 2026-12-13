@@ -1,39 +1,52 @@
 import {
-    AppButton,
-    AppCard,
-    AppInput,
-    AppScreen,
-    SelectChip,
+  AppButton,
+  AppCard,
+  AppInput,
+  AppScreen,
+  SelectChip,
 } from "@/components/ui/BaseUI";
+import { AssetImagePickerModal } from "@/components/store/AssetImagePickerModal";
+import {
+  DEVICE_BEHAVIOR_GROUPS,
+  getDeviceBehaviorGroup,
+} from "@/constants/deviceTemplates";
+import {
+  isBundledAssetPath,
+  resolvePartImageSource,
+} from "@/constants/partAssetImages";
 import { useAuth } from "@/context/AuthContext";
 import { useAppTheme, useI18n } from "@/context/SettingsContext";
 import {
-    pickImageFromCamera,
-    pickImageFromGallery,
+  pickImageFromCamera,
+  pickImageFromGallery,
 } from "@/services/imageService";
 import {
-    createInventoryItem,
-    DEFAULT_INVENTORY_CATEGORIES,
-    getInventoryItemById,
-    INVENTORY_UNITS,
-    InventoryServiceError,
-    updateInventoryItem,
+  createInventoryItem,
+  DEFAULT_INVENTORY_CATEGORIES,
+  getInventoryItemById,
+  INVENTORY_UNITS,
+  InventoryServiceError,
+  updateInventoryItem,
 } from "@/services/inventoryService";
-import { InventoryUnit, RecordStatus } from "@/types/models";
+import {
+  DeviceCategory,
+  InventoryUnit,
+  PlantScope,
+  RecordStatus,
+} from "@/types/models";
 import { showNotice } from "@/utils/alerts";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import {
-    ActivityIndicator,
-    Platform,
-    Pressable,
-    StyleSheet,
-    Text,
-    View,
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
-
 export default function InventoryItemFormScreen() {
   const { itemId } = useLocalSearchParams<{ itemId?: string }>();
   const isEdit = Boolean(itemId);
@@ -52,11 +65,22 @@ export default function InventoryItemFormScreen() {
   const [notes, setNotes] = useState("");
   const [status, setStatus] = useState<RecordStatus>("active");
 
-  // Image state
+  // Store-Linked Device fields
+  const [plantScope, setPlantScope] = useState<PlantScope>("Commercial");
+  const [isUnitDevice, setIsUnitDevice] = useState(true);
+  const [deviceCategory, setDeviceCategory] =
+    useState<DeviceCategory>("custom");
+  const [subType, setSubType] = useState("");
+  const [brandAndModel, setBrandAndModel] = useState("");
+  const [technicalSpecs, setTechnicalSpecs] = useState("");
+  const [workerPurposeNote, setWorkerPurposeNote] = useState("");
+
+  // Image state (Zero-cost compressed Base64 in Firestore)
   const [existingImageUrl, setExistingImageUrl] = useState<string | null>(null);
   const [localImageUri, setLocalImageUri] = useState<string | null>(null);
   const [removeExistingImage, setRemoveExistingImage] = useState(false);
-
+  const [bundledAssetPath, setBundledAssetPath] = useState<string | null>(null);
+  const [assetModalOpen, setAssetModalOpen] = useState(false);
   useEffect(() => {
     if (!isEdit || !itemId) return;
     const load = async () => {
@@ -69,6 +93,13 @@ export default function InventoryItemFormScreen() {
           setMinStockAlert(String(existing.minStockAlert ?? 5));
           setNotes(existing.notes ?? "");
           setStatus(existing.status);
+          setPlantScope(existing.plantScope ?? "Commercial");
+          setIsUnitDevice(Boolean(existing.isUnitDevice));
+          setDeviceCategory(existing.deviceCategory ?? "custom");
+          setSubType(existing.subType ?? "");
+          setBrandAndModel(existing.brandAndModel ?? "");
+          setTechnicalSpecs(existing.technicalSpecs ?? "");
+          setWorkerPurposeNote(existing.workerPurposeNote ?? "");
           setExistingImageUrl(existing.imageUrl ?? null);
         }
       } finally {
@@ -81,8 +112,11 @@ export default function InventoryItemFormScreen() {
   if (!session) return <Redirect href="/login" />;
   if (session.role !== "admin") return <Redirect href="/(tabs)/home" />;
 
-  const previewUri =
-    localImageUri ?? (!removeExistingImage ? existingImageUrl : null);
+  const previewValue =
+    bundledAssetPath ??
+    localImageUri ??
+    (!removeExistingImage ? existingImageUrl : null);
+  const previewSource = resolvePartImageSource(previewValue);
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -99,6 +133,7 @@ export default function InventoryItemFormScreen() {
       return;
     }
     if (res.uri) {
+      setBundledAssetPath(null);
       setLocalImageUri(res.uri);
       setRemoveExistingImage(false);
     }
@@ -111,16 +146,16 @@ export default function InventoryItemFormScreen() {
       return;
     }
     if (res.uri) {
+      setBundledAssetPath(null);
       setLocalImageUri(res.uri);
       setRemoveExistingImage(false);
     }
   };
 
   const handleRemoveImage = () => {
+    setBundledAssetPath(null);
     setLocalImageUri(null);
-    if (existingImageUrl) {
-      setRemoveExistingImage(true);
-    }
+    if (existingImageUrl) setRemoveExistingImage(true);
   };
 
   const handleSave = async () => {
@@ -136,11 +171,19 @@ export default function InventoryItemFormScreen() {
         category,
         unit,
         minStockAlert: Number(minStockAlert) || 0,
+        plantScope,
+        isUnitDevice,
+        deviceCategory,
+        subType,
+        brandAndModel,
+        technicalSpecs,
+        workerPurposeNote,
         notes,
         status,
         localImageUri,
         removeExistingImage,
         existingImageUrl,
+        bundledAssetPath,
       };
       if (isEdit && itemId) {
         await updateInventoryItem(itemId, payload, session);
@@ -159,7 +202,7 @@ export default function InventoryItemFormScreen() {
       setSaving(false);
     }
   };
-
+  const activeBehaviorGroup = getDeviceBehaviorGroup(deviceCategory);
   return (
     <AppScreen>
       <View style={styles.header}>
@@ -181,7 +224,7 @@ export default function InventoryItemFormScreen() {
       ) : (
         <AppCard>
           {/* Part Photo Picker */}
-          <Text style={[styles.label, { color: colors.text }]}>
+          <Text style={[styles.keyLabel, { color: colors.textMuted }]}>
             {t("partImageOptional")}
           </Text>
           <View style={styles.photoRow}>
@@ -194,9 +237,9 @@ export default function InventoryItemFormScreen() {
                 },
               ]}
             >
-              {previewUri ? (
+              {previewSource ? (
                 <Image
-                  source={{ uri: previewUri }}
+                  source={previewSource}
                   style={styles.photoImg}
                   contentFit="cover"
                 />
@@ -247,12 +290,39 @@ export default function InventoryItemFormScreen() {
                   <Text
                     style={[styles.photoBtnText, { color: colors.primary }]}
                   >
-                    {previewUri ? t("changePhoto") : t("chooseGallery")}
+                    {previewSource ? t("changePhoto") : t("chooseGallery")}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setAssetModalOpen(true)}
+                  style={[
+                    styles.photoBtn,
+                    { backgroundColor: colors.primarySoft },
+                  ]}
+                >
+                  <Ionicons
+                    name="folder-open-outline"
+                    size={16}
+                    color={colors.primary}
+                  />
+                  <Text
+                    style={[styles.photoBtnText, { color: colors.primary }]}
+                  >
+                    {t("chooseAppAssets")}
                   </Text>
                 </Pressable>
               </View>
 
-              {previewUri ? (
+              {isBundledAssetPath(previewValue) ? (
+                <Text
+                  style={{ color: colors.textMuted, fontSize: 11.5 }}
+                  numberOfLines={1}
+                >
+                  {t("storedAssetPath")}: {previewValue}
+                </Text>
+              ) : null}
+
+              {previewSource ? (
                 <Pressable
                   onPress={handleRemoveImage}
                   style={[
@@ -287,7 +357,119 @@ export default function InventoryItemFormScreen() {
             placeholder={t("partNamePlaceholder")}
           />
 
-          <Text style={[styles.label, { color: colors.text }]}>
+          {/* Plant Scope (Commercial / Domestic / Both) */}
+          <Text style={[styles.keyLabel, { color: colors.textMuted }]}>
+            {t("plantScopeLabel")}
+          </Text>
+          <View style={styles.chipsRow}>
+            <SelectChip
+              label={t("scopeCommercial")}
+              selected={plantScope === "Commercial"}
+              onPress={() => setPlantScope("Commercial")}
+            />
+            <SelectChip
+              label={t("scopeDomestic")}
+              selected={plantScope === "Domestic"}
+              onPress={() => setPlantScope("Domestic")}
+            />
+            <SelectChip
+              label={t("scopeBoth")}
+              selected={plantScope === "Both"}
+              onPress={() => setPlantScope("Both")}
+            />
+          </View>
+
+          {/* Toggle: Selectable as RO Unit Device? */}
+          <Text style={[styles.keyLabel, { color: colors.textMuted }]}>
+            {t("isUnitDeviceLabel")}
+          </Text>
+          <View style={styles.chipsRow}>
+            <SelectChip
+              label={t("isUnitDeviceYes")}
+              selected={isUnitDevice}
+              onPress={() => setIsUnitDevice(true)}
+            />
+            <SelectChip
+              label={t("isUnitDeviceNo")}
+              selected={!isUnitDevice}
+              onPress={() => setIsUnitDevice(false)}
+            />
+          </View>
+
+          {/* Device Metadata (Shown when isUnitDevice is Yes) */}
+          {isUnitDevice ? (
+            <View
+              style={[
+                styles.deviceBox,
+                {
+                  backgroundColor: colors.surfaceMuted,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Text style={[styles.keyLabel, { color: colors.textMuted }]}>
+                {t("deviceCategoryLabel")}
+              </Text>
+              <View style={styles.chipsRow}>
+                {DEVICE_BEHAVIOR_GROUPS.map((group) => {
+                  const isSelected =
+                    activeBehaviorGroup.canonicalCategory ===
+                    group.canonicalCategory;
+                  return (
+                    <SelectChip
+                      key={group.canonicalCategory}
+                      label={group.label}
+                      selected={isSelected}
+                      onPress={() => {
+                        if (!group.matches.includes(deviceCategory)) {
+                          setDeviceCategory(group.canonicalCategory);
+                        }
+                      }}
+                    />
+                  );
+                })}
+              </View>
+              <Text
+                style={{
+                  color: colors.primary,
+                  fontSize: 12,
+                  fontWeight: "700",
+                  marginTop: -6,
+                  marginBottom: 14,
+                }}
+              >
+                {activeBehaviorGroup.actionHint}
+              </Text>
+
+              <AppInput
+                label={t("subTypeLabel")}
+                value={subType}
+                onChangeText={setSubType}
+                placeholder={t("subTypePlaceholder")}
+              />
+              <AppInput
+                label={t("brandAndModelLabel")}
+                value={brandAndModel}
+                onChangeText={setBrandAndModel}
+                placeholder={t("brandAndModelPlaceholder")}
+              />
+              <AppInput
+                label={t("technicalSpecsLabel")}
+                value={technicalSpecs}
+                onChangeText={setTechnicalSpecs}
+                placeholder={t("technicalSpecsPlaceholder")}
+              />
+              <AppInput
+                label={t("workerPurposeLabel")}
+                value={workerPurposeNote}
+                onChangeText={setWorkerPurposeNote}
+                placeholder={t("workerPurposePlaceholder")}
+                multiline
+              />
+            </View>
+          ) : null}
+
+          <Text style={[styles.keyLabel, { color: colors.textMuted }]}>
             {t("category")}
           </Text>
           <View style={styles.chipsRow}>
@@ -305,10 +487,10 @@ export default function InventoryItemFormScreen() {
             label={t("customCategoryPlaceholder")}
             value={category}
             onChangeText={setCategory}
-            placeholder="e.g. Filter, Membrane, Chemical"
+            placeholder="e.g. Filter, Membrane, Valve, Chemical"
           />
 
-          <Text style={[styles.label, { color: colors.text }]}>
+          <Text style={[styles.keyLabel, { color: colors.textMuted }]}>
             {t("unitLabel")}
           </Text>
           <View style={styles.chipsRow}>
@@ -337,7 +519,9 @@ export default function InventoryItemFormScreen() {
             placeholder={t("notesPlaceholder")}
           />
 
-          <Text style={[styles.label, { color: colors.text }]}>Status</Text>
+          <Text style={[styles.keyLabel, { color: colors.textMuted }]}>
+            STATUS
+          </Text>
           <View style={styles.chipsRow}>
             <SelectChip
               label={t("active")}
@@ -370,6 +554,16 @@ export default function InventoryItemFormScreen() {
           <AppButton label={t("save")} onPress={handleSave} loading={saving} />
         </AppCard>
       )}
+      <AssetImagePickerModal
+        visible={assetModalOpen}
+        selectedPath={isBundledAssetPath(previewValue) ? previewValue : null}
+        onClose={() => setAssetModalOpen(false)}
+        onSelect={(asset) => {
+          setBundledAssetPath(asset.path);
+          setLocalImageUri(null);
+          setRemoveExistingImage(false);
+        }}
+      />
     </AppScreen>
   );
 }
@@ -383,7 +577,13 @@ const styles = StyleSheet.create({
   },
   backBtn: { padding: 6 },
   title: { fontSize: 22, fontWeight: "800" },
-  label: { fontSize: 13, fontWeight: "700", marginBottom: 8 },
+  keyLabel: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    textTransform: "uppercase",
+    letterSpacing: 0.55,
+    marginBottom: 8,
+  },
   photoRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -410,6 +610,12 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   photoBtnText: { fontSize: 12, fontWeight: "700" },
+  deviceBox: {
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 14,
+  },
   chipsRow: {
     flexDirection: "row",
     flexWrap: "wrap",

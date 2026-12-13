@@ -23,8 +23,13 @@ import { MaintenanceLog, Plant, PlantUnit } from "@/types/models";
 import { confirmAction, showNotice } from "@/utils/alerts";
 import { getLocalDateString } from "@/utils/roCalculations";
 import { Ionicons } from "@expo/vector-icons";
-import { Redirect, router, useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import {
+  Redirect,
+  router,
+  useFocusEffect,
+  useLocalSearchParams,
+} from "expo-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -68,7 +73,12 @@ export default function MaintenanceHubScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const todayStr = getLocalDateString();
-
+  const { tab } = useLocalSearchParams<{ tab?: string }>();
+  useEffect(() => {
+    if (tab === "history" || tab === "units") {
+      setHubTab(tab);
+    }
+  }, [tab]);
   const loadData = useCallback(
     async (isRefresh = false) => {
       if (!session || session.role === "store_manager") return;

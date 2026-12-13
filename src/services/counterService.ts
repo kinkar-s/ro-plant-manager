@@ -3,7 +3,13 @@ import { COLLECTIONS } from "@/constants/collections";
 import { MasterCodeCounters } from "@/types/models";
 import { doc, runTransaction } from "firebase/firestore";
 
-type CounterEntity = "client" | "location" | "plant" | "unit" | "maintenance";
+type CounterEntity =
+  | "client"
+  | "location"
+  | "plant"
+  | "unit"
+  | "maintenance"
+  | "order";
 
 const COUNTER_MAP: Record<
   CounterEntity,
@@ -14,6 +20,7 @@ const COUNTER_MAP: Record<
   plant: { field: "lastPlantSeq", prefix: "PLANT" },
   unit: { field: "lastUnitSeq", prefix: "UNIT" },
   maintenance: { field: "lastMaintenanceSeq", prefix: "MAINT" },
+  order: { field: "lastOrderSeq", prefix: "ORD" },
 };
 
 const DEFAULT_COUNTERS: MasterCodeCounters = {
@@ -22,6 +29,7 @@ const DEFAULT_COUNTERS: MasterCodeCounters = {
   lastPlantSeq: 0,
   lastUnitSeq: 0,
   lastMaintenanceSeq: 0,
+  lastOrderSeq: 0,
 };
 
 export async function getNextSequentialCode(

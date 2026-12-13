@@ -23,6 +23,8 @@ function AppNavigator() {
         <Stack.Screen name="index" />
         <Stack.Screen name="login" />
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="reports/index" />
+        <Stack.Screen name="settings/organization" />
         <Stack.Screen name="plants/client-form" />
         <Stack.Screen name="plants/location-form" />
         <Stack.Screen name="plants/plant-form" />
@@ -30,6 +32,9 @@ function AppNavigator() {
         <Stack.Screen name="plants/unit-form" />
         <Stack.Screen name="store/item-form" />
         <Stack.Screen name="store/[itemId]" />
+        <Stack.Screen name="store/order-parts" />
+        <Stack.Screen name="store/order-history" />
+        <Stack.Screen name="store/order-detail" />
         <Stack.Screen name="maintenance/log-visit" />
         <Stack.Screen name="maintenance/[maintenanceId]" />
       </Stack>

@@ -1,38 +1,45 @@
 import {
-    AppButton,
-    AppCard,
-    AppInput,
-    AppScreen,
-    HeroBanner,
-    StatusPill,
+  AppButton,
+  AppCard,
+  AppInput,
+  AppScreen,
+  HeroBanner,
+  InfoField,
+  KeyValueRow,
+  StatusPill,
 } from "@/components/ui/BaseUI";
 import { useAuth } from "@/context/AuthContext";
 import { useAppTheme, useI18n } from "@/context/SettingsContext";
 import { useSync } from "@/context/SyncContext";
 import { getTimestampMillis } from "@/services/inventoryService";
 import {
-    getMaintenanceLogById,
-    toggleExpensePaidStatus,
-    updateMaintenanceReview,
+  getMaintenanceLogById,
+  toggleExpensePaidStatus,
+  updateMaintenanceReview,
 } from "@/services/maintenanceService";
+import { getOrganizationSettings } from "@/services/orgSettingsService";
+import {
+  buildSingleVisitPdfHtml,
+  exportHtmlAsPdf,
+} from "@/services/reportService";
 import { MaintenanceLog } from "@/types/models";
 import { showNotice } from "@/utils/alerts";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import {
-    Redirect,
-    router,
-    useFocusEffect,
-    useLocalSearchParams,
+  Redirect,
+  router,
+  useFocusEffect,
+  useLocalSearchParams,
 } from "expo-router";
 import { useCallback, useState } from "react";
 import {
-    ActivityIndicator,
-    Modal,
-    Pressable,
-    StyleSheet,
-    Text,
-    View,
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
 
 export default function MaintenanceDetailScreen() {
@@ -49,6 +56,26 @@ export default function MaintenanceDetailScreen() {
   const [savingReview, setSavingReview] = useState(false);
   const [savingExpense, setSavingExpense] = useState(false);
   const [zoomUri, setZoomUri] = useState<string | null>(null);
+
+  const [sharingPdf, setSharingPdf] = useState(false);
+
+  const handleShareVisitPdf = async () => {
+    if (!log) return;
+    setSharingPdf(true);
+    try {
+      const org = await getOrganizationSettings();
+      const html = buildSingleVisitPdfHtml(log, org);
+      await exportHtmlAsPdf(
+        html,
+        `RO Visit ${log.maintenanceCode ?? log.maintenanceDate}`,
+      );
+      showNotice(t("shareVisitPdfBtn"), t("pdfExportedMsg"), "success");
+    } catch {
+      showNotice(t("shareVisitPdfBtn"), t("errExportFailed"), "error");
+    } finally {
+      setSharingPdf(false);
+    }
+  };
 
   const loadDetail = useCallback(async () => {
     if (!maintenanceId) return;
@@ -195,7 +222,14 @@ export default function MaintenanceDetailScreen() {
             title={`${log.plantName} — ${log.unitName}`}
             subtitle={`${t("doneBy")}: ${log.performedByName} • ${formattedTime}`}
           />
-
+          <View style={{ marginBottom: 12 }}>
+            <AppButton
+              label={t("shareVisitPdfBtn")}
+              variant="outline"
+              loading={sharingPdf}
+              onPress={() => void handleShareVisitPdf()}
+            />
+          </View>
           {log.syncStatus === "needs_review" ? (
             <View
               style={[styles.alertBox, { backgroundColor: colors.dangerSoft }]}
@@ -221,111 +255,75 @@ export default function MaintenanceDetailScreen() {
                 {t("readingsSection")}
               </Text>
 
-              <View style={styles.kvRow}>
-                <Text style={{ color: colors.textMuted }}>
-                  {t("rawTdsLabel")}
-                </Text>
-                <Text style={[styles.kvVal, { color: colors.text }]}>
-                  {log.readings.rawWaterTds} ppm
-                </Text>
-              </View>
-
-              <View style={styles.kvRow}>
-                <Text style={{ color: colors.textMuted }}>
-                  {t("productTdsLabel")}
-                </Text>
-                <Text
-                  style={[
-                    styles.kvVal,
-                    {
-                      color: log.readings.isTdsAlert
-                        ? colors.danger
-                        : colors.success,
-                    },
-                  ]}
-                >
-                  {log.readings.productWaterTds} ppm
-                </Text>
-              </View>
+              <KeyValueRow
+                label={t("rawTdsLabel")}
+                value={`${log.readings.rawWaterTds} ppm`}
+              />
+              <KeyValueRow
+                label={t("productTdsLabel")}
+                value={`${log.readings.productWaterTds} ppm`}
+                valueColor={
+                  log.readings.isTdsAlert ? colors.danger : colors.success
+                }
+              />
 
               {log.readings.afterServiceProductTds != null ? (
-                <View style={styles.kvRow}>
-                  <Text style={{ color: colors.textMuted }}>
-                    {t("afterServiceTdsLabel")}
-                  </Text>
-                  <Text style={[styles.kvVal, { color: colors.primary }]}>
-                    {log.readings.afterServiceProductTds} ppm
-                  </Text>
-                </View>
+                <KeyValueRow
+                  label={t("afterServiceTdsLabel")}
+                  value={`${log.readings.afterServiceProductTds} ppm`}
+                  valueColor={colors.primary}
+                />
               ) : null}
 
               {log.plantType !== "Domestic RO" ? (
                 <>
                   {log.readings.roFlowLph != null ? (
-                    <View style={styles.kvRow}>
-                      <Text style={{ color: colors.textMuted }}>
-                        {t("roFlowLabel")} / {t("rejectFlowLabel")}
-                      </Text>
-                      <Text style={[styles.kvVal, { color: colors.text }]}>
-                        {log.readings.roFlowLph} /{" "}
-                        {log.readings.rejectFlowLph ?? "--"} LPH
-                      </Text>
-                    </View>
+                    <KeyValueRow
+                      label={`${t("roFlowLabel")} / ${t("rejectFlowLabel")}`}
+                      value={`${log.readings.roFlowLph} / ${
+                        log.readings.rejectFlowLph ?? "--"
+                      } LPH`}
+                    />
                   ) : null}
 
                   {log.readings.runningHours != null ? (
-                    <View style={styles.kvRow}>
-                      <Text style={{ color: colors.textMuted }}>
-                        {t("runningHoursLabel")}
-                      </Text>
-                      <Text style={[styles.kvVal, { color: colors.text }]}>
-                        {log.readings.runningHours} hrs
-                      </Text>
-                    </View>
+                    <KeyValueRow
+                      label={t("runningHoursLabel")}
+                      value={`${log.readings.runningHours} hrs`}
+                    />
                   ) : null}
 
                   {log.readings.calculatedTotalLitres != null ? (
-                    <View style={styles.kvRow}>
-                      <Text style={{ color: colors.textMuted }}>
-                        {t("calcTotalLitres")} / {t("calcRecovery")}
-                      </Text>
-                      <Text style={[styles.kvVal, { color: colors.primary }]}>
-                        {log.readings.calculatedTotalLitres} L (
-                        {log.readings.recoveryPercent ?? "--"}%)
-                      </Text>
-                    </View>
+                    <KeyValueRow
+                      label={`${t("calcTotalLitres")} / ${t("calcRecovery")}`}
+                      value={`${log.readings.calculatedTotalLitres} L (${
+                        log.readings.recoveryPercent ?? "--"
+                      }%)`}
+                      valueColor={colors.primary}
+                    />
                   ) : null}
 
                   {log.readings.inletPressure != null ||
                   log.readings.membranePressure != null ? (
-                    <View style={styles.kvRow}>
-                      <Text style={{ color: colors.textMuted }}>
-                        {t("inletPressureLabel")} / {t("membranePressureLabel")}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.kvVal,
-                          {
-                            color: log.readings.isPressureAlert
-                              ? colors.danger
-                              : colors.text,
-                          },
-                        ]}
-                      >
-                        {log.readings.inletPressure ?? "--"} /{" "}
-                        {log.readings.membranePressure ?? "--"} kg/cm²
-                      </Text>
-                    </View>
+                    <KeyValueRow
+                      label={`${t("inletPressureLabel")} / ${t(
+                        "membranePressureLabel",
+                      )}`}
+                      value={`${log.readings.inletPressure ?? "--"} / ${
+                        log.readings.membranePressure ?? "--"
+                      } kg/cm²`}
+                      valueColor={
+                        log.readings.isPressureAlert
+                          ? colors.danger
+                          : colors.text
+                      }
+                    />
                   ) : null}
 
-                  <View style={styles.kvRow}>
-                    <Text style={{ color: colors.textMuted }}>
-                      {t("panelErrorLabel")}
-                    </Text>
-                    <Text style={[styles.kvVal, { color: colors.text }]}>
-                      {log.readings.panelErrorCode || "None"}
-                    </Text>
-                  </View>
+                  <KeyValueRow
+                    label={t("panelErrorLabel")}
+                    value={log.readings.panelErrorCode || "None"}
+                  />
                 </>
               ) : null}
 
@@ -349,49 +347,33 @@ export default function MaintenanceDetailScreen() {
               <Text style={[styles.sectionTitle, { color: colors.text }]}>
                 {t("plantChecksSection")}
               </Text>
-              <View style={styles.kvRow}>
-                <Text style={{ color: colors.textMuted }}>
-                  {t("dosingDrumLabel")}
-                </Text>
-                <Text style={[styles.kvVal, { color: colors.text }]}>
-                  {log.plantChecks.dosingDrumLevel}
-                </Text>
-              </View>
-              <View style={styles.kvRow}>
-                <Text style={{ color: colors.textMuted }}>
-                  {t("dosingAirLockLabel")}
-                </Text>
-                <Text style={[styles.kvVal, { color: colors.text }]}>
-                  {log.plantChecks.dosingPumpAirLock
+              <KeyValueRow
+                label={t("dosingDrumLabel")}
+                value={log.plantChecks.dosingDrumLevel}
+              />
+              <KeyValueRow
+                label={t("dosingAirLockLabel")}
+                value={
+                  log.plantChecks.dosingPumpAirLock
                     ? t("statusAirBled")
-                    : t("statusNoAir")}
-                </Text>
-              </View>
-              <View style={styles.kvRow}>
-                <Text style={{ color: colors.textMuted }}>
-                  {t("dosingSoundLabel")}
-                </Text>
-                <Text style={[styles.kvVal, { color: colors.text }]}>
-                  {log.plantChecks.dosingPumpSoundAndWorking.replace("_", " ")}
-                </Text>
-              </View>
-              <View style={styles.kvRow}>
-                <Text style={{ color: colors.textMuted }}>
-                  {t("autoBackwashLabel")}
-                </Text>
-                <Text style={[styles.kvVal, { color: colors.text }]}>
-                  {log.plantChecks.autoBackwashWorking.replace("_", " ")}
-                </Text>
-              </View>
-              <View style={styles.kvRow}>
-                <Text style={{ color: colors.textMuted }}>
-                  {t("rawTankLabel")} / {t("productTankLabel")}
-                </Text>
-                <Text style={[styles.kvVal, { color: colors.text }]}>
-                  {log.plantChecks.rawWaterTankStatus} /{" "}
-                  {log.plantChecks.productWaterTankStatus}
-                </Text>
-              </View>
+                    : t("statusNoAir")
+                }
+              />
+              <KeyValueRow
+                label={t("dosingSoundLabel")}
+                value={log.plantChecks.dosingPumpSoundAndWorking.replace(
+                  "_",
+                  " ",
+                )}
+              />
+              <KeyValueRow
+                label={t("autoBackwashLabel")}
+                value={log.plantChecks.autoBackwashWorking.replace("_", " ")}
+              />
+              <KeyValueRow
+                label={`${t("rawTankLabel")} / ${t("productTankLabel")}`}
+                value={`${log.plantChecks.rawWaterTankStatus} / ${log.plantChecks.productWaterTankStatus}`}
+              />
             </AppCard>
           ) : null}
 
@@ -508,20 +490,12 @@ export default function MaintenanceDetailScreen() {
                 </View>
               ))}
 
-              <View style={[styles.kvRow, { marginTop: 10 }]}>
-                <Text style={{ color: colors.text, fontWeight: "800" }}>
-                  {t("totalExpenseLabel")}
-                </Text>
-                <Text
-                  style={{
-                    color: colors.primary,
-                    fontWeight: "800",
-                    fontSize: 16,
-                  }}
-                >
-                  ₹{log.totalAdhocExpenseInr}
-                </Text>
-              </View>
+              <KeyValueRow
+                label={t("totalExpenseLabel")}
+                value={`₹${log.totalAdhocExpenseInr}`}
+                valueColor={colors.primary}
+                showDivider={false}
+              />
 
               {isAdmin && log.syncStatus !== "pending_sync" ? (
                 <View style={{ marginTop: 12 }}>
@@ -547,36 +521,16 @@ export default function MaintenanceDetailScreen() {
                 {t("workNotesSection")}
               </Text>
               {log.problemDescription ? (
-                <View style={{ marginBottom: 8 }}>
-                  <Text
-                    style={{
-                      color: colors.textMuted,
-                      fontSize: 12,
-                      fontWeight: "700",
-                    }}
-                  >
-                    {t("problemDescLabel")}
-                  </Text>
-                  <Text style={{ color: colors.text, marginTop: 2 }}>
-                    {log.problemDescription}
-                  </Text>
-                </View>
+                <InfoField
+                  label={t("problemDescLabel")}
+                  value={log.problemDescription}
+                />
               ) : null}
               {log.workPerformed ? (
-                <View>
-                  <Text
-                    style={{
-                      color: colors.textMuted,
-                      fontSize: 12,
-                      fontWeight: "700",
-                    }}
-                  >
-                    {t("workPerformedLabel")}
-                  </Text>
-                  <Text style={{ color: colors.text, marginTop: 2 }}>
-                    {log.workPerformed}
-                  </Text>
-                </View>
+                <InfoField
+                  label={t("workPerformedLabel")}
+                  value={log.workPerformed}
+                />
               ) : null}
             </AppCard>
           ) : null}
@@ -703,14 +657,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 8,
   },
-  kvRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 5,
-    gap: 10,
-  },
-  kvVal: { fontWeight: "800", fontSize: 13 },
   listRow: {
     flexDirection: "row",
     alignItems: "center",

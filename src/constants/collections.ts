@@ -12,4 +12,5 @@ export const COLLECTIONS = {
   COUNTERS: "counters",
   ACTIVITY_LOGS: "activityLogs",
   DEVICE_GUIDES: "deviceGuides",
+  PURCHASE_ORDERS: "purchaseOrders",
 } as const;

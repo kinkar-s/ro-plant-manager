@@ -3,6 +3,7 @@ import {
     AppCard,
     AppScreen,
     HeroBanner,
+    InfoField,
     SelectChip,
     StatusPill,
 } from "@/components/ui/BaseUI";
@@ -393,44 +394,24 @@ export default function PlantDetailScreen() {
           {/* TAB 2: OVERVIEW */}
           {tab === "overview" ? (
             <AppCard>
-              <Text style={[styles.infoLabel, { color: colors.textMuted }]}>
-                {t("clients")}
-              </Text>
-              <Text style={[styles.infoVal, { color: colors.text }]}>
-                {plant.clientName}
-              </Text>
-
-              <Text style={[styles.infoLabel, { color: colors.textMuted }]}>
-                {t("locations")}
-              </Text>
-              <Text style={[styles.infoVal, { color: colors.text }]}>
-                {plant.locationName}
-              </Text>
-
-              <Text style={[styles.infoLabel, { color: colors.textMuted }]}>
-                {t("plantType")}
-              </Text>
-              <Text style={[styles.infoVal, { color: colors.text }]}>
-                {plant.plantType} ({plant.capacityLph} LPH)
-              </Text>
-
-              <Text style={[styles.infoLabel, { color: colors.textMuted }]}>
-                {t("maxProductTds")}
-              </Text>
-              <Text style={[styles.infoVal, { color: colors.text }]}>
-                {plant.thresholds?.maxProductTds ?? 100} ppm
-              </Text>
+              <InfoField label={t("clients")} value={plant.clientName} />
+              <InfoField label={t("locations")} value={plant.locationName} />
+              <InfoField
+                label={t("plantType")}
+                value={`${plant.plantType} (${plant.capacityLph} LPH)`}
+              />
+              <InfoField
+                label={t("maxProductTds")}
+                value={`${plant.thresholds?.maxProductTds ?? 100} ppm`}
+              />
 
               {plant.plantType !== "Domestic RO" ? (
-                <>
-                  <Text style={[styles.infoLabel, { color: colors.textMuted }]}>
-                    {t("minPressure")} / {t("maxPressure")}
-                  </Text>
-                  <Text style={[styles.infoVal, { color: colors.text }]}>
-                    {plant.thresholds?.minOperatingPressure ?? 6} –{" "}
-                    {plant.thresholds?.maxOperatingPressure ?? 14} kg/cm²
-                  </Text>
-                </>
+                <InfoField
+                  label={`${t("minPressure")} / ${t("maxPressure")}`}
+                  value={`${plant.thresholds?.minOperatingPressure ?? 6} – ${
+                    plant.thresholds?.maxOperatingPressure ?? 14
+                  } kg/cm²`}
+                />
               ) : null}
             </AppCard>
           ) : null}
@@ -519,8 +500,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   devTitle: { fontSize: 13, fontWeight: "700" },
-  infoLabel: { fontSize: 12, fontWeight: "600", marginTop: 10 },
-  infoVal: { fontSize: 15, fontWeight: "800", marginTop: 2 },
   sectionTitle: { fontSize: 15, fontWeight: "800", marginBottom: 10 },
   workerRow: {
     flexDirection: "row",

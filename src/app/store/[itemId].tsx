@@ -7,10 +7,12 @@ import {
     AppCard,
     AppScreen,
     HeroBanner,
+    KeyValueRow,
     StatusPill,
 } from "@/components/ui/BaseUI";
 import { useAuth } from "@/context/AuthContext";
 import { useAppTheme, useI18n } from "@/context/SettingsContext";
+import { resolvePartImageSource } from "@/constants/partAssetImages";
 import { getAllPlants } from "@/services/assetService";
 import {
     getInventoryItemById,
@@ -58,6 +60,7 @@ export default function InventoryItemDetailScreen() {
   const [plants, setPlants] = useState<Plant[]>([]);
   const [modalMode, setModalMode] = useState<MovementModalMode | null>(null);
   const [zoomPhoto, setZoomPhoto] = useState(false);
+  const partImgSource = resolvePartImageSource(item?.imageUrl);
 
   const loadDetail = useCallback(async () => {
     if (!itemId) return;
@@ -160,13 +163,13 @@ export default function InventoryItemDetailScreen() {
         </AppCard>
       ) : (
         <>
-          {item.imageUrl ? (
+          {partImgSource ? (
             <Pressable onPress={() => setZoomPhoto(true)}>
               <AppCard
                 style={{ padding: 0, overflow: "hidden", marginBottom: 14 }}
               >
                 <Image
-                  source={{ uri: item.imageUrl }}
+                  source={partImgSource}
                   style={{ width: "100%", height: 190 }}
                   contentFit="cover"
                 />
@@ -181,6 +184,38 @@ export default function InventoryItemDetailScreen() {
               item.notes ? ` • ${item.notes}` : ""
             }`}
           />
+
+          {item.brandAndModel ||
+          item.technicalSpecs ||
+          item.workerPurposeNote ? (
+            <AppCard>
+              <KeyValueRow
+                label={t("plantScopeLabel")}
+                value={`${item.plantScope ?? "Commercial"}${
+                  item.isUnitDevice ? ` • ${t("roDeviceTag")}` : ""
+                }`}
+              />
+              {item.brandAndModel ? (
+                <KeyValueRow
+                  label={t("brandAndModelLabel")}
+                  value={item.brandAndModel}
+                />
+              ) : null}
+              {item.technicalSpecs ? (
+                <KeyValueRow
+                  label={t("technicalSpecsLabel")}
+                  value={item.technicalSpecs}
+                />
+              ) : null}
+              {item.workerPurposeNote ? (
+                <KeyValueRow
+                  label={t("workerPurposeLabel")}
+                  value={item.workerPurposeNote}
+                  showDivider={false}
+                />
+              ) : null}
+            </AppCard>
+          ) : null}
 
           {canManageStock && item.status === "active" ? (
             <View style={styles.btnRow}>
@@ -296,7 +331,7 @@ export default function InventoryItemDetailScreen() {
         }}
       />
       <Modal
-        visible={zoomPhoto && Boolean(item?.imageUrl)}
+        visible={zoomPhoto && Boolean(partImgSource)}
         transparent
         animationType="fade"
         onRequestClose={() => setZoomPhoto(false)}
@@ -311,9 +346,9 @@ export default function InventoryItemDetailScreen() {
             padding: 16,
           }}
         >
-          {item?.imageUrl ? (
+          {partImgSource ? (
             <Image
-              source={{ uri: item.imageUrl }}
+              source={partImgSource}
               style={{ width: "100%", height: "75%" }}
               contentFit="contain"
             />

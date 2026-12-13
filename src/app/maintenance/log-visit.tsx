@@ -1,72 +1,73 @@
 import {
-    AppButton,
-    AppCard,
-    AppInput,
-    AppScreen,
-    HeroBanner,
-    SelectChip,
-    StatusPill,
+  AppButton,
+  AppCard,
+  AppInput,
+  AppScreen,
+  HeroBanner,
+  SelectChip,
+  StatusPill,
 } from "@/components/ui/BaseUI";
 import { useAuth } from "@/context/AuthContext";
 import { useAppTheme, useI18n } from "@/context/SettingsContext";
 import { useSync } from "@/context/SyncContext";
+import { resolvePartImageSource } from "@/constants/partAssetImages";
 import {
-    getCachedWorkerAssets,
-    getPlantById,
-    getUnitById,
+  getCachedWorkerAssets,
+  getPlantById,
+  getUnitById,
 } from "@/services/assetService";
 import {
-    ImageProcessError,
-    pickImageFromCamera,
-    pickImageFromGallery,
-    prepareSmallImageDataUri,
+  ImageProcessError,
+  pickImageFromCamera,
+  pickImageFromGallery,
+  prepareSmallImageDataUri,
 } from "@/services/imageService";
 import {
-    fetchAndCacheActiveInventory,
-    getCachedActiveInventory,
+  fetchAndCacheActiveInventory,
+  getCachedActiveInventory,
 } from "@/services/inventoryService";
 import {
-    getMaintenanceLogsByUnit,
-    MaintenanceServiceError,
-    submitMaintenanceVisitOnline,
+  getMaintenanceLogsByUnit,
+  MaintenanceServiceError,
+  submitMaintenanceVisitOnline,
 } from "@/services/maintenanceService";
 import {
-    AdhocExpenseItem,
-    DeviceActionLog,
-    DeviceActionType,
-    InventoryItem,
-    MaintenanceLog,
-    MaintenancePhoto,
-    PartUsedLog,
-    Plant,
-    PlantHealthChecks,
-    PlantUnit,
-    UnitDevice,
-    VisitType,
+  AdhocExpenseItem,
+  DeviceActionLog,
+  DeviceActionType,
+  InventoryItem,
+  MaintenanceLog,
+  MaintenancePhoto,
+  PartUsedLog,
+  Plant,
+  PlantHealthChecks,
+  PlantUnit,
+  UnitDevice,
+  VisitType,
 } from "@/types/models";
 import { showNotice } from "@/utils/alerts";
 import {
-    buildOperationalReadings,
-    computeRoMetrics,
-    generateLocalMaintenanceId,
-    getLocalDateString,
-    getLocalMonthString,
-    parseOptionalNumber,
+  buildOperationalReadings,
+  computeRoMetrics,
+  generateLocalMaintenanceId,
+  getLocalDateString,
+  getLocalMonthString,
+  parseOptionalNumber,
 } from "@/utils/roCalculations";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import {
-    ActivityIndicator,
-    Modal,
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
+  ActivityIndicator,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from "react-native";
 
 const COMMERCIAL_VISIT_TYPES: VisitType[] = [
@@ -351,25 +352,67 @@ export default function LogVisitScreen() {
   // Toggle an action on a specific device
   const toggleDeviceAction = (dev: UnitDevice, action: DeviceActionType) => {
     const normalized = ACTION_STORE_MAP[action];
-    setDeviceActions((prev) => {
-      const exists = prev.some(
-        (a) => a.deviceId === dev.deviceId && a.actionTaken === normalized,
+    const alreadyExists = deviceActions.some(
+      (a) => a.deviceId === dev.deviceId && a.actionTaken === normalized,
+    );
+
+    setDeviceActions((prev) =>
+      alreadyExists
+        ? prev.filter(
+            (a) =>
+              !(a.deviceId === dev.deviceId && a.actionTaken === normalized),
+          )
+        : [
+            ...prev,
+            {
+              deviceId: dev.deviceId,
+              deviceLabel: dev.deviceLabel,
+              deviceCategory: dev.deviceCategory,
+              actionTaken: normalized,
+            },
+          ],
+    );
+
+    // Smart FK Auto-Link: pre-tag linked Store part on Replace / Media Replace
+    if (
+      !alreadyExists &&
+      (action === "replace" || action === "media_replace") &&
+      dev.inventoryItemId
+    ) {
+      const linkedItem = inventory.find(
+        (i) => i.itemId === dev.inventoryItemId,
       );
-      if (exists) {
-        return prev.filter(
-          (a) => !(a.deviceId === dev.deviceId && a.actionTaken === normalized),
-        );
+      if (linkedItem && (!isOnline || linkedItem.currentStock > 0)) {
+        setPartsUsed((prev) => {
+          const exists = prev.find((p) => p.itemId === linkedItem.itemId);
+          if (exists) {
+            return prev.map((p) =>
+              p.itemId === linkedItem.itemId
+                ? {
+                    ...p,
+                    quantity: p.quantity + 1,
+                    deviceId: p.deviceId ?? dev.deviceId,
+                    deviceLabel: p.deviceLabel ?? dev.deviceLabel,
+                  }
+                : p,
+            );
+          }
+          return [
+            ...prev,
+            {
+              itemId: linkedItem.itemId,
+              itemName: linkedItem.itemName,
+              unit: linkedItem.unit,
+              quantity: 1,
+              deviceId: dev.deviceId,
+              deviceLabel: dev.deviceLabel,
+              stockHistoryId: null,
+              stockSyncFlag: "pending",
+            },
+          ];
+        });
       }
-      return [
-        ...prev,
-        {
-          deviceId: dev.deviceId,
-          deviceLabel: dev.deviceLabel,
-          deviceCategory: dev.deviceCategory,
-          actionTaken: normalized,
-        },
-      ];
-    });
+    }
   };
 
   const applyAllMicronFilters = (action: "clean" | "replace") => {
@@ -1528,18 +1571,20 @@ export default function LogVisitScreen() {
                   {t("noPartsAvailable")}
                 </Text>
               ) : (
-                filteredInventory.map((item) => (
-                  <Pressable
-                    key={item.itemId}
-                    onPress={() => handleSelectPart(item)}
-                    style={[
-                      styles.modalPartRow,
-                      { borderBottomColor: colors.divider },
-                    ]}
-                  >
-                    {item.imageUrl ? (
+                filteredInventory.map((item) => {
+                  const imageSource = resolvePartImageSource(item.imageUrl);
+                  return (
+                    <Pressable
+                      key={item.itemId}
+                      onPress={() => handleSelectPart(item)}
+                      style={[
+                        styles.modalPartRow,
+                        { borderBottomColor: colors.divider },
+                      ]}
+                    >
+                      {imageSource ? (
                       <Image
-                        source={{ uri: item.imageUrl }}
+                        source={imageSource}
                         style={{
                           width: 38,
                           height: 38,
@@ -1548,21 +1593,26 @@ export default function LogVisitScreen() {
                         }}
                         contentFit="cover"
                       />
-                    ) : null}
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ color: colors.text, fontWeight: "700" }}>
-                        {item.itemName}
-                      </Text>
-                      <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-                        {item.category || "Other"}
-                      </Text>
-                    </View>
-                    <StatusPill
-                      label={`${item.currentStock} ${item.unit}`}
-                      tone={item.currentStock > 0 ? "success" : "danger"}
-                    />
-                  </Pressable>
-                ))
+                      ) : null}
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={{ color: colors.text, fontWeight: "700" }}
+                        >
+                          {item.itemName}
+                        </Text>
+                        <Text
+                          style={{ color: colors.textMuted, fontSize: 12 }}
+                        >
+                          {item.category || "Other"}
+                        </Text>
+                      </View>
+                      <StatusPill
+                        label={`${item.currentStock} ${item.unit}`}
+                        tone={item.currentStock > 0 ? "success" : "danger"}
+                      />
+                    </Pressable>
+                  );
+                })
               )}
             </ScrollView>
           </View>

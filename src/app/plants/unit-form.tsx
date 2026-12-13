@@ -1,41 +1,41 @@
 import {
-    AppButton,
-    AppCard,
-    AppInput,
-    AppScreen,
-    SelectChip,
-    StatusPill,
+  AppButton,
+  AppCard,
+  AppInput,
+  AppScreen,
+  SelectChip,
+  StatusPill,
 } from "@/components/ui/BaseUI";
 import {
-    buildDomesticRoTemplate,
-    buildStandard11DeviceTemplate,
-    createNextDeviceInstance,
-    DEFAULT_MULTI_COUNTS,
-    MultiDeviceCounts,
+  buildUnitDevicesFromStoreSelection,
+  createUnitDeviceFromStoreItem,
 } from "@/constants/deviceTemplates";
 import { useAuth } from "@/context/AuthContext";
 import { useAppTheme, useI18n } from "@/context/SettingsContext";
 import {
-    createPlantUnit,
-    getUnitById,
-    updatePlantUnit,
+  createPlantUnit,
+  getUnitById,
+  updatePlantUnit,
 } from "@/services/assetService";
+import { getStoreDevicesForPlantType } from "@/services/inventoryService";
 import {
-    AssetStatus,
-    DeviceStatus,
-    PlantUnit,
-    UnitDevice,
+  AssetStatus,
+  DeviceStatus,
+  InventoryItem,
+  PlantUnit,
+  UnitDevice,
 } from "@/types/models";
 import { showNotice } from "@/utils/alerts";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-    ActivityIndicator,
-    Pressable,
-    StyleSheet,
-    Text,
-    View,
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from "react-native";
 
 const UNIT_TYPES: PlantUnit["unitType"][] = [
@@ -64,38 +64,47 @@ export default function UnitFormScreen() {
     locationId: string;
   }>();
   const isEdit = Boolean(params.unitId);
+  const isDomestic = params.plantType === "Domestic RO";
 
   const { session } = useAuth();
   const { colors } = useAppTheme();
   const { t } = useI18n();
 
-  const [loading, setLoading] = useState(isEdit);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
   const [unitName, setUnitName] = useState("");
   const [unitType, setUnitType] =
     useState<PlantUnit["unitType"]>("RO Skid / Machine");
-  const [capacityLph, setCapacityLph] = useState(
-    params.plantType === "Domestic RO" ? "15" : "500",
-  );
+  const [capacityLph, setCapacityLph] = useState(isDomestic ? "15" : "500");
   const [powerConfiguration, setPowerConfiguration] = useState(
-    params.plantType === "Domestic RO"
+    isDomestic
       ? "Domestic Adapter (24V DC)"
       : "1:3 Model (1-Ph RWP + 3-Ph HPP)",
   );
   const [status, setStatus] = useState<AssetStatus>("active");
-  const [counts, setCounts] = useState<MultiDeviceCounts>(DEFAULT_MULTI_COUNTS);
-  const [devices, setDevices] = useState<UnitDevice[]>(() =>
-    params.plantType === "Domestic RO"
-      ? buildDomesticRoTemplate()
-      : buildStandard11DeviceTemplate(DEFAULT_MULTI_COUNTS),
+
+  // Store-linked devices catalog + selected quantities
+  const [storeDevices, setStoreDevices] = useState<InventoryItem[]>([]);
+  const [deviceSearch, setDeviceSearch] = useState("");
+  const [countsByItemId, setCountsByItemId] = useState<Record<string, number>>(
+    {},
   );
+  const [devices, setDevices] = useState<UnitDevice[]>([]);
 
   useEffect(() => {
-    if (!isEdit || !params.unitId) return;
     const load = async () => {
+      setLoading(true);
       try {
-        const existing = await getUnitById(params.unitId!);
+        const [catalog, existing] = await Promise.all([
+          getStoreDevicesForPlantType(params.plantType),
+          isEdit && params.unitId
+            ? getUnitById(params.unitId)
+            : Promise.resolve(null),
+        ]);
+
+        setStoreDevices(catalog);
+
         if (existing) {
           setUnitName(existing.unitName);
           setUnitType(existing.unitType);
@@ -104,23 +113,52 @@ export default function UnitFormScreen() {
           setStatus(existing.status);
           setDevices(existing.devices ?? []);
         }
+      } catch {
+        showNotice(t("roUnits"), t("errNetworkLogin"), "error");
       } finally {
         setLoading(false);
       }
     };
     void load();
-  }, [isEdit, params.unitId]);
+  }, [isEdit, params.unitId, params.plantType, isDomestic, t]);
+
+  const filteredStoreDevices = useMemo(() => {
+    const q = deviceSearch.trim().toLowerCase();
+    if (!q) return storeDevices;
+    return storeDevices.filter(
+      (item) =>
+        item.itemName.toLowerCase().includes(q) ||
+        (item.brandAndModel ?? "").toLowerCase().includes(q) ||
+        (item.subType ?? "").toLowerCase().includes(q) ||
+        (item.workerPurposeNote ?? "").toLowerCase().includes(q) ||
+        (item.notes ?? "").toLowerCase().includes(q),
+    );
+  }, [storeDevices, deviceSearch]);
 
   if (!session) return <Redirect href="/login" />;
   if (session.role !== "admin") return <Redirect href="/(tabs)/home" />;
 
-  const adjustCount = (key: keyof MultiDeviceCounts, delta: number) => {
-    const next = {
-      ...counts,
-      [key]: Math.max(1, Math.min(6, counts[key] + delta)),
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace(`/plants/${params.plantId}` as never);
+  };
+
+  // Create Mode: adjust Store device count stepper and rebuild water-flow list
+  const adjustCreateCount = (itemId: string, delta: number) => {
+    const nextCounts = {
+      ...countsByItemId,
+      [itemId]: Math.max(0, Math.min(8, (countsByItemId[itemId] ?? 0) + delta)),
     };
-    setCounts(next);
-    setDevices(buildStandard11DeviceTemplate(next));
+    setCountsByItemId(nextCounts);
+    setDevices(buildUnitDevicesFromStoreSelection(storeDevices, nextCounts));
+  };
+
+  // Edit Mode: append new stable instance without renumbering existing devices
+  const appendStoreDeviceInEdit = (item: InventoryItem) => {
+    setDevices((prev) => [...prev, createUnitDeviceFromStoreItem(item, prev)]);
   };
 
   const cycleDeviceStatus = (deviceId: string) => {
@@ -132,16 +170,6 @@ export default function UnitFormScreen() {
         return { ...d, status: nextStatus };
       }),
     );
-  };
-
-  const addStableInstance = (
-    category:
-      | "micron_filter"
-      | "filter_vessel"
-      | "backwash_valve"
-      | "ro_membrane",
-  ) => {
-    setDevices((prev) => [...prev, createNextDeviceInstance(prev, category)]);
   };
 
   const handleSave = async () => {
@@ -170,7 +198,7 @@ export default function UnitFormScreen() {
         await createPlantUnit(payload, session);
       }
       showNotice(t("roUnits"), t("savedSuccessfully"), "success");
-      router.back();
+      handleBack();
     } catch {
       showNotice(t("roUnits"), t("errNetworkLogin"), "error");
     } finally {
@@ -178,17 +206,10 @@ export default function UnitFormScreen() {
     }
   };
 
-  const stepperItems: { key: keyof MultiDeviceCounts; label: string }[] = [
-    { key: "micronFilters", label: t("micronFiltersCount") },
-    { key: "filterVessels", label: t("filterVesselsCount") },
-    { key: "backwashValves", label: t("backwashValvesCount") },
-    { key: "membranes", label: t("membranesCount") },
-  ];
-
   return (
     <AppScreen>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.backBtn}>
+        <Pressable onPress={handleBack} style={styles.backBtn}>
           <Ionicons name="arrow-back" size={22} color={colors.text} />
         </Pressable>
         <View style={{ flex: 1 }}>
@@ -196,7 +217,7 @@ export default function UnitFormScreen() {
             {isEdit ? t("editUnit") : t("addUnit")}
           </Text>
           <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-            {params.plantName}
+            {params.plantName} • {params.plantType ?? "Commercial RO"}
           </Text>
         </View>
       </View>
@@ -218,7 +239,7 @@ export default function UnitFormScreen() {
               placeholder="e.g. Main RO - 500 LPH (1:3 Model)"
             />
 
-            <Text style={[styles.label, { color: colors.text }]}>
+            <Text style={[styles.keyLabel, { color: colors.textMuted }]}>
               {t("unitType")}
             </Text>
             <View style={styles.chipsRow}>
@@ -239,7 +260,7 @@ export default function UnitFormScreen() {
               keyboardType="number-pad"
             />
 
-            <Text style={[styles.label, { color: colors.text }]}>
+            <Text style={[styles.keyLabel, { color: colors.textMuted }]}>
               {t("powerConfig")}
             </Text>
             <View style={styles.chipsRow}>
@@ -254,50 +275,106 @@ export default function UnitFormScreen() {
             </View>
           </AppCard>
 
-          {/* Device Template & Multi-Instance Stepper */}
+          {/* Store-Linked RO Device Selector */}
           <AppCard>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              {t("devices")} ({devices.length})
-            </Text>
+            <View style={styles.rowBetween}>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                {t("storeDevicesSection")} ({storeDevices.length})
+              </Text>
+            </View>
 
-            {!isEdit ? (
+            {storeDevices.length === 0 ? (
+              <View style={{ gap: 10, marginVertical: 6 }}>
+                <Text style={{ color: colors.textMuted, fontSize: 12.5 }}>
+                  {t("noStoreDevicesFound")}
+                </Text>
+                <AppButton
+                  label={`+ ${t("addPart")}`}
+                  variant="outline"
+                  onPress={() => router.push("/store/item-form" as never)}
+                />
+              </View>
+            ) : (
               <>
-                <View style={styles.chipsRow}>
-                  <SelectChip
-                    label={t("applyStandardTemplate")}
-                    selected={devices.length >= 11}
-                    onPress={() =>
-                      setDevices(buildStandard11DeviceTemplate(counts))
-                    }
+                <View
+                  style={[
+                    styles.searchBox,
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="search-outline"
+                    size={17}
+                    color={colors.textMuted}
                   />
-                  <SelectChip
-                    label={t("applyDomesticTemplate")}
-                    selected={devices.length === 4}
-                    onPress={() => setDevices(buildDomesticRoTemplate())}
+                  <TextInput
+                    value={deviceSearch}
+                    onChangeText={setDeviceSearch}
+                    placeholder={t("search")}
+                    placeholderTextColor={colors.textMuted}
+                    style={[styles.searchInput, { color: colors.text }]}
                   />
+                  {deviceSearch ? (
+                    <Pressable onPress={() => setDeviceSearch("")}>
+                      <Ionicons
+                        name="close-circle"
+                        size={17}
+                        color={colors.textMuted}
+                      />
+                    </Pressable>
+                  ) : null}
                 </View>
 
-                {devices.length >= 11
-                  ? stepperItems.map((item) => (
-                      <View
-                        key={item.key}
-                        style={[
-                          styles.stepperRow,
-                          { borderBottomColor: colors.divider },
-                        ]}
-                      >
+                {filteredStoreDevices.map((item) => {
+                  const qty = countsByItemId[item.itemId] ?? 0;
+                  const existingCount = devices.filter(
+                    (d) => d.inventoryItemId === item.itemId,
+                  ).length;
+                  const desc =
+                    item.workerPurposeNote ||
+                    item.notes ||
+                    item.technicalSpecs ||
+                    item.brandAndModel ||
+                    "";
+
+                  return (
+                    <View
+                      key={item.itemId}
+                      style={[
+                        styles.catalogRow,
+                        { borderBottomColor: colors.divider },
+                      ]}
+                    >
+                      <View style={{ flex: 1 }}>
                         <Text
-                          style={{
-                            color: colors.text,
-                            fontWeight: "700",
-                            flex: 1,
-                          }}
+                          style={[
+                            styles.partValueTitle,
+                            { color: colors.text },
+                          ]}
                         >
-                          {item.label}
+                          {item.itemName}
                         </Text>
+                        {desc ? (
+                          <Text
+                            style={{
+                              color: colors.textMuted,
+                              fontSize: 12,
+                              marginTop: 2,
+                            }}
+                            numberOfLines={2}
+                          >
+                            {desc}
+                          </Text>
+                        ) : null}
+                      </View>
+
+                      {!isEdit ? (
                         <View style={styles.stepperBtns}>
                           <Pressable
-                            onPress={() => adjustCount(item.key, -1)}
+                            onPress={() => adjustCreateCount(item.itemId, -1)}
                             style={[
                               styles.stepBtn,
                               { backgroundColor: colors.primarySoft },
@@ -305,53 +382,64 @@ export default function UnitFormScreen() {
                           >
                             <Ionicons
                               name="remove"
-                              size={18}
+                              size={16}
                               color={colors.primary}
                             />
                           </Pressable>
                           <Text
                             style={[styles.stepVal, { color: colors.text }]}
                           >
-                            {counts[item.key]}
+                            {qty}
                           </Text>
                           <Pressable
-                            onPress={() => adjustCount(item.key, 1)}
+                            onPress={() => adjustCreateCount(item.itemId, 1)}
                             style={[
                               styles.stepBtn,
                               { backgroundColor: colors.primary },
                             ]}
                           >
-                            <Ionicons name="add" size={18} color="#FFFFFF" />
+                            <Ionicons name="add" size={16} color="#FFFFFF" />
                           </Pressable>
                         </View>
-                      </View>
-                    ))
-                  : null}
+                      ) : (
+                        <Pressable
+                          onPress={() => appendStoreDeviceInEdit(item)}
+                          style={[
+                            styles.addBadgeBtn,
+                            { backgroundColor: colors.primarySoft },
+                          ]}
+                        >
+                          <Text
+                            style={{
+                              color: colors.primary,
+                              fontSize: 12,
+                              fontWeight: "800",
+                            }}
+                          >
+                            {t("addFromStoreBtn")}
+                            {existingCount > 0 ? ` (${existingCount})` : ""}
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  );
+                })}
               </>
-            ) : (
-              /* Edit mode: Stable Numbering Rule (+ adds next ID without renumbering existing) */
-              <View style={styles.chipsRow}>
-                <SelectChip
-                  label="+ Micron Filter"
-                  selected={false}
-                  onPress={() => addStableInstance("micron_filter")}
-                />
-                <SelectChip
-                  label="+ Filter Vessel"
-                  selected={false}
-                  onPress={() => addStableInstance("filter_vessel")}
-                />
-                <SelectChip
-                  label="+ RO Membrane"
-                  selected={false}
-                  onPress={() => addStableInstance("ro_membrane")}
-                />
-              </View>
             )}
+          </AppCard>
 
-            {/* Preview & Tap-to-Toggle Device Status */}
-            <View style={{ marginTop: 10 }}>
-              {devices
+          {/* Configured Unit Devices Preview */}
+          <AppCard>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              {t("selectedUnitDevices")} ({devices.length})
+            </Text>
+
+            {devices.length === 0 ? (
+              <Text style={{ color: colors.textMuted, fontSize: 13 }}>
+                {t("noUnitsYet")}
+              </Text>
+            ) : (
+              devices
                 .slice()
                 .sort((a, b) => a.sequenceOrder - b.sequenceOrder)
                 .map((d) => (
@@ -367,14 +455,22 @@ export default function UnitFormScreen() {
                       <Text
                         style={{
                           color: colors.text,
-                          fontWeight: "700",
-                          fontSize: 13,
+                          fontWeight: "800",
+                          fontSize: 13.5,
                         }}
                       >
                         {d.sequenceOrder}. {d.deviceLabel}
                       </Text>
-                      <Text style={{ color: colors.textMuted, fontSize: 11 }}>
-                        {d.deviceId} • {d.subType}
+                      <Text
+                        style={{
+                          color: colors.textMuted,
+                          fontSize: 11.5,
+                          marginTop: 2,
+                        }}
+                      >
+                        {d.deviceId}
+                        {d.subType ? ` • ${d.subType}` : ""}
+                        {d.inventoryItemId ? ` • ${t("linkedStoreTag")}` : ""}
                       </Text>
                     </View>
                     <StatusPill
@@ -388,8 +484,8 @@ export default function UnitFormScreen() {
                       }
                     />
                   </Pressable>
-                ))}
-            </View>
+                ))
+            )}
           </AppCard>
 
           <AppButton label={t("save")} onPress={handleSave} loading={saving} />
@@ -408,33 +504,64 @@ const styles = StyleSheet.create({
   },
   backBtn: { padding: 6 },
   title: { fontSize: 22, fontWeight: "800" },
-  label: { fontSize: 13, fontWeight: "700", marginBottom: 8 },
-  sectionTitle: { fontSize: 15, fontWeight: "800", marginBottom: 10 },
+  keyLabel: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    textTransform: "uppercase",
+    letterSpacing: 0.55,
+    marginBottom: 8,
+  },
+  rowBetween: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 10,
+    gap: 8,
+  },
+  sectionTitle: { fontSize: 15.5, fontWeight: "800" },
   chipsRow: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
     marginBottom: 14,
   },
-  stepperRow: {
+  searchBox: {
     flexDirection: "row",
     alignItems: "center",
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 44,
+    gap: 8,
+    marginBottom: 10,
+  },
+  searchInput: { flex: 1, fontSize: 14 },
+  catalogRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
     paddingVertical: 10,
     borderBottomWidth: 1,
   },
-  stepperBtns: { flexDirection: "row", alignItems: "center", gap: 12 },
+  partValueTitle: { fontSize: 14, fontWeight: "800" },
+  stepperBtns: { flexDirection: "row", alignItems: "center", gap: 10 },
   stepBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
+    width: 32,
+    height: 32,
+    borderRadius: 9,
     alignItems: "center",
     justifyContent: "center",
   },
   stepVal: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: "800",
-    minWidth: 20,
+    minWidth: 18,
     textAlign: "center",
+  },
+  addBadgeBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
   },
   devRow: {
     flexDirection: "row",

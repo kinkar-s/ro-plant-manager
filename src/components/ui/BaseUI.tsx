@@ -1,5 +1,11 @@
+import {
+  CardAccentName,
+  getCardAccents,
+  getCardShadow,
+} from "@/constants/theme";
+import { useAppTheme } from "@/context/SettingsContext";
 import { Ionicons } from "@expo/vector-icons";
-import React from "react";
+import React, { useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -12,8 +18,6 @@ import {
   ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { getCardShadow } from "../../constants/theme";
-import { useAppTheme } from "../../context/SettingsContext";
 
 export function AppScreen({
   children,
@@ -168,6 +172,205 @@ export function StatusPill({
   );
 }
 
+/**
+ * Global Horizontal KPI Card — compact space-saving layout with colored icon,
+ * tappable navigation, and optional red-flag alert badge.
+ */
+export function CompactKpiCard({
+  label,
+  value,
+  icon,
+  accent = "blue",
+  alertFlag = false,
+  onPress,
+}: {
+  label: string;
+  value: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  accent?: CardAccentName;
+  alertFlag?: boolean;
+  onPress?: () => void;
+}) {
+  const { colors, isDark } = useAppTheme();
+  const activeAccent = getCardAccents(isDark)[alertFlag ? "rose" : accent];
+
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      style={({ pressed }) => [
+        styles.compactKpi,
+        {
+          backgroundColor: activeAccent.cardBg,
+          borderColor: alertFlag ? activeAccent.iconBg : activeAccent.border,
+          borderWidth: alertFlag ? 1.5 : 1,
+          opacity: pressed && onPress ? 0.85 : 1,
+        },
+        !isDark && {
+          shadowColor: colors.shadow,
+          shadowOpacity: 0.06,
+          shadowRadius: 8,
+          shadowOffset: { width: 0, height: 3 },
+          elevation: 2,
+        },
+      ]}
+    >
+      {alertFlag ? (
+        <View
+          style={[
+            styles.redFlagBadge,
+            { backgroundColor: activeAccent.iconBg },
+          ]}
+        >
+          <Ionicons name="flag" size={10} color="#FFFFFF" />
+        </View>
+      ) : null}
+
+      <View
+        style={[styles.kpiIconBox, { backgroundColor: activeAccent.iconBg }]}
+      >
+        <Ionicons name={icon} size={20} color={activeAccent.iconColor} />
+      </View>
+
+      <View style={styles.kpiTextCol}>
+        <Text
+          style={[styles.compactKpiVal, { color: activeAccent.valueColor }]}
+          numberOfLines={1}
+        >
+          {value}
+        </Text>
+        <Text
+          style={[styles.compactKpiLabel, { color: colors.textMuted }]}
+          numberOfLines={2}
+        >
+          {label}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+/**
+ * Distinct Module Launcher Card for Quick Actions — accented icon tile,
+ * title + 1-line subtitle, and right chevron arrow.
+ */
+export function QuickActionCard({
+  title,
+  subtitle,
+  icon,
+  accent = "blue",
+  onPress,
+}: {
+  title: string;
+  subtitle: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  accent?: CardAccentName;
+  onPress: () => void;
+}) {
+  const { colors, isDark } = useAppTheme();
+  const palette = getCardAccents(isDark)[accent];
+
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.qaCard,
+        {
+          backgroundColor: pressed ? palette.cardBg : colors.surface,
+          borderColor: palette.border,
+          borderLeftColor: palette.iconBg,
+        },
+        getCardShadow(colors, isDark),
+      ]}
+    >
+      <View style={[styles.qaIconBox, { backgroundColor: palette.badgeBg }]}>
+        <Ionicons name={icon} size={22} color={palette.iconBg} />
+      </View>
+
+      <View style={{ flex: 1 }}>
+        <Text
+          style={[styles.qaTitle, { color: colors.text }]}
+          numberOfLines={1}
+        >
+          {title}
+        </Text>
+        <Text
+          style={[styles.qaSub, { color: colors.textMuted }]}
+          numberOfLines={1}
+        >
+          {subtitle}
+        </Text>
+      </View>
+
+      <Ionicons name="chevron-forward" size={18} color={palette.iconBg} />
+    </Pressable>
+  );
+}
+
+/**
+ * Global Vertical Key/Value Display — clearly separates Key (muted, tracked)
+ * from Value (larger, bold, high-contrast).
+ */
+export function InfoField({
+  label,
+  value,
+  accentValue = false,
+}: {
+  label: string;
+  value: string;
+  accentValue?: boolean;
+}) {
+  const { colors } = useAppTheme();
+  return (
+    <View style={styles.infoField}>
+      <Text style={[styles.globalKeyText, { color: colors.textMuted }]}>
+        {label}
+      </Text>
+      <Text
+        style={[
+          styles.globalValueText,
+          { color: accentValue ? colors.primary : colors.text },
+        ]}
+      >
+        {value || "—"}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * Global Horizontal Key/Value Row — ideal for summary & reading cards.
+ */
+export function KeyValueRow({
+  label,
+  value,
+  valueColor,
+  showDivider = true,
+}: {
+  label: string;
+  value: string;
+  valueColor?: string;
+  showDivider?: boolean;
+}) {
+  const { colors } = useAppTheme();
+  return (
+    <View
+      style={[
+        styles.kvRow,
+        showDivider && {
+          borderBottomWidth: 1,
+          borderBottomColor: colors.divider,
+        },
+      ]}
+    >
+      <Text style={[styles.kvKey, { color: colors.textMuted }]}>{label}</Text>
+      <Text style={[styles.kvVal, { color: valueColor ?? colors.text }]}>
+        {value || "—"}
+      </Text>
+    </View>
+  );
+}
+
 export function AppButton({
   label,
   onPress,
@@ -216,19 +419,39 @@ export function AppButton({
 
 export function AppInput({
   label,
+  onFocus,
+  onBlur,
   ...props
 }: TextInputProps & { label: string }) {
   const { colors } = useAppTheme();
+  const [focused, setFocused] = useState(false);
+
   return (
     <View style={styles.inputWrap}>
-      <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
+      <Text
+        style={[
+          styles.globalKeyText,
+          { color: focused ? colors.primary : colors.textMuted },
+        ]}
+      >
+        {label}
+      </Text>
       <TextInput
         placeholderTextColor={colors.textMuted}
+        onFocus={(e) => {
+          setFocused(true);
+          onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          onBlur?.(e);
+        }}
         style={[
           styles.input,
           {
-            backgroundColor: colors.surface,
-            borderColor: colors.border,
+            backgroundColor: colors.inputBg,
+            borderColor: focused ? colors.primary : colors.border,
+            borderWidth: focused ? 1.5 : 1,
             color: colors.text,
           },
         ]}
@@ -310,6 +533,106 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
   },
+  // Compact Horizontal KPI Card
+  compactKpi: {
+    width: "48.2%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    position: "relative",
+  },
+  redFlagBadge: {
+    position: "absolute",
+    top: -6,
+    right: -4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+  },
+  kpiIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  kpiTextCol: { flex: 1 },
+  compactKpiVal: {
+    fontSize: 21,
+    fontWeight: "800",
+    lineHeight: 24,
+  },
+  compactKpiLabel: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    marginTop: 1,
+  },
+  // Quick Action Module Launcher Card
+  qaCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    borderRadius: 14,
+    borderLeftWidth: 4,
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+    marginBottom: 10,
+  },
+  qaIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  qaTitle: {
+    fontSize: 15,
+    fontWeight: "800",
+  },
+  qaSub: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  // Global Key / Value Hierarchy
+  globalKeyText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    textTransform: "uppercase",
+    letterSpacing: 0.55,
+    marginBottom: 5,
+  },
+  globalValueText: {
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  infoField: {
+    paddingVertical: 8,
+  },
+  kvRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 9,
+    gap: 12,
+  },
+  kvKey: {
+    fontSize: 12.5,
+    fontWeight: "600",
+    flex: 1,
+  },
+  kvVal: {
+    fontSize: 14.5,
+    fontWeight: "800",
+    textAlign: "right",
+  },
+  // Buttons & Inputs
   button: {
     height: 50,
     borderRadius: 12,
@@ -318,14 +641,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   buttonText: { fontSize: 15, fontWeight: "800" },
-  inputWrap: { marginBottom: 14 },
-  label: { fontSize: 13, fontWeight: "700", marginBottom: 6 },
+  inputWrap: { marginBottom: 15 },
   input: {
     height: 50,
-    borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: 14,
-    fontSize: 15,
+    fontSize: 15.5,
+    fontWeight: "600",
   },
   chip: {
     paddingHorizontal: 14,

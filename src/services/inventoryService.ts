@@ -1,28 +1,33 @@
 import { db } from "@/config/firebase";
 import { COLLECTIONS } from "@/constants/collections";
 import type { TranslationKey } from "@/constants/i18n";
+import seedPartsJson from "@/constants/seedInventoryParts.json";
 import { logAdminActivity } from "@/services/activityLogService";
 import {
-    InventoryItem,
-    InventoryUnit,
-    LocalUserSession,
-    RecordStatus,
-    StockHistoryEntry,
-    StockMovementType,
+  DeviceCategory,
+  InventoryItem,
+  InventoryUnit,
+  LocalUserSession,
+  PlantScope,
+  PlantType,
+  RecordStatus,
+  StockHistoryEntry,
+  StockMovementType,
 } from "@/types/models";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
-    addDoc,
-    collection,
-    doc,
-    getDoc,
-    getDocs,
-    query,
-    runTransaction,
-    serverTimestamp,
-    Timestamp,
-    updateDoc,
-    where,
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  runTransaction,
+  serverTimestamp,
+  Timestamp,
+  updateDoc,
+  where,
+  writeBatch,
 } from "firebase/firestore";
 import { ImageProcessError, prepareSmallImageDataUri } from "./imageService";
 
@@ -80,6 +85,45 @@ export async function getAllInventoryItems(): Promise<InventoryItem[]> {
     .sort((a, b) => a.itemName.localeCompare(b.itemName));
 }
 
+type SeedInventoryPart = Omit<
+  InventoryItem,
+  "itemId" | "createdBy" | "createdAt" | "updatedBy" | "updatedAt"
+>;
+
+const seedParts = seedPartsJson as SeedInventoryPart[];
+
+export async function seedDefaultStoreParts(
+  actor: LocalUserSession,
+): Promise<number> {
+  if (actor.role !== "admin") {
+    throw new Error("Only an administrator can seed default store parts.");
+  }
+
+  const existing = await getAllInventoryItems();
+  const existingNames = new Set(
+    existing.map((item) => item.itemName.trim().toLowerCase()),
+  );
+  const toInsert = seedParts.filter(
+    (part) => !existingNames.has(part.itemName.trim().toLowerCase()),
+  );
+
+  if (toInsert.length === 0) return 0;
+
+  const batch = writeBatch(db);
+  for (const part of toInsert) {
+    const ref = doc(collection(db, COLLECTIONS.INVENTORY_ITEMS));
+    batch.set(ref, {
+      ...part,
+      createdBy: actor.userId,
+      createdAt: serverTimestamp(),
+      updatedBy: actor.userId,
+      updatedAt: serverTimestamp(),
+    });
+  }
+  await batch.commit();
+  return toInsert.length;
+}
+
 export async function getInventoryItemById(
   itemId: string,
 ): Promise<InventoryItem | null> {
@@ -96,11 +140,20 @@ export interface InventoryItemFormInput {
   category?: string;
   unit: InventoryUnit;
   minStockAlert: number;
+  plantScope: PlantScope;
+  isUnitDevice: boolean;
+  deviceCategory?: DeviceCategory;
+  subType?: string;
+  brandAndModel?: string;
+  technicalSpecs?: string;
+  consumableName?: string;
+  workerPurposeNote?: string;
   notes?: string;
   status: RecordStatus;
   localImageUri?: string | null;
   removeExistingImage?: boolean;
   existingImageUrl?: string | null;
+  bundledAssetPath?: string | null;
 }
 
 async function resolveCompressedImage(
@@ -124,7 +177,9 @@ export async function createInventoryItem(
   const itemName = input.itemName.trim();
   if (!itemName) throw new InventoryServiceError("errRequiredField");
 
-  const imageUrl = await resolveCompressedImage(input.localImageUri);
+  const imageUrl = input.bundledAssetPath
+    ? input.bundledAssetPath
+    : await resolveCompressedImage(input.localImageUri);
 
   const payload = {
     itemName,
@@ -139,6 +194,16 @@ export async function createInventoryItem(
     createdAt: serverTimestamp(),
     updatedBy: actor.userId,
     updatedAt: serverTimestamp(),
+    plantScope: input.plantScope ?? "Commercial",
+    isUnitDevice: Boolean(input.isUnitDevice),
+    deviceCategory: input.isUnitDevice
+      ? (input.deviceCategory ?? "custom")
+      : "custom",
+    subType: input.subType?.trim() || "",
+    brandAndModel: input.brandAndModel?.trim() || "",
+    technicalSpecs: input.technicalSpecs?.trim() || "",
+    consumableName: input.consumableName?.trim() || "",
+    workerPurposeNote: input.workerPurposeNote?.trim() || "",
   };
 
   const ref = await addDoc(
@@ -169,7 +234,9 @@ export async function updateInventoryItem(
 
   let nextImageUrl = input.existingImageUrl ?? null;
 
-  if (input.localImageUri) {
+  if (input.bundledAssetPath) {
+    nextImageUrl = input.bundledAssetPath;
+  } else if (input.localImageUri) {
     nextImageUrl = await resolveCompressedImage(input.localImageUri);
   } else if (input.removeExistingImage) {
     nextImageUrl = null;
@@ -185,6 +252,16 @@ export async function updateInventoryItem(
     status: input.status,
     updatedBy: actor.userId,
     updatedAt: serverTimestamp(),
+    plantScope: input.plantScope ?? "Commercial",
+    isUnitDevice: Boolean(input.isUnitDevice),
+    deviceCategory: input.isUnitDevice
+      ? (input.deviceCategory ?? "custom")
+      : "custom",
+    subType: input.subType?.trim() || "",
+    brandAndModel: input.brandAndModel?.trim() || "",
+    technicalSpecs: input.technicalSpecs?.trim() || "",
+    consumableName: input.consumableName?.trim() || "",
+    workerPurposeNote: input.workerPurposeNote?.trim() || "",
   });
 
   await logAdminActivity(
@@ -323,4 +400,23 @@ export async function fetchAndCacheActiveInventory(): Promise<InventoryItem[]> {
 export async function getCachedActiveInventory(): Promise<InventoryItem[]> {
   const raw = await AsyncStorage.getItem(INVENTORY_CACHE_KEY);
   return raw ? (JSON.parse(raw) as InventoryItem[]) : [];
+}
+/**
+ * Returns active Store items marked as RO Unit Devices matching the plant's scope:
+ * - "Domestic RO" plants -> Domestic + Both
+ * - All other plant types (Commercial/Industrial/Institutional/etc.) -> Commercial + Both
+ */
+export async function getStoreDevicesForPlantType(
+  plantType?: PlantType | string,
+): Promise<InventoryItem[]> {
+  const all = await getAllInventoryItems();
+  const isDomestic = plantType === "Domestic RO";
+
+  return all.filter((item) => {
+    if (item.status !== "active") return false;
+    if (!item.isUnitDevice) return false;
+    const scope: PlantScope = item.plantScope ?? "Commercial";
+    if (scope === "Both") return true;
+    return isDomestic ? scope === "Domestic" : scope === "Commercial";
+  });
 }

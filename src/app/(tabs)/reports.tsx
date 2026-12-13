@@ -1,23 +1,26 @@
 import {
-    AppButton,
-    AppCard,
-    AppScreen,
-    IconCircle,
-    SelectChip,
+  AppButton,
+  AppCard,
+  AppScreen,
+  IconCircle,
+  SelectChip,
 } from "@/components/ui/BaseUI";
 import { LANGUAGES } from "@/constants/i18n";
 import type { ThemeMode } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { useAppTheme, useI18n } from "@/context/SettingsContext";
-import { router } from "expo-router";
+import { seedDefaultStoreParts } from "@/services/inventoryService";
+import { confirmAction, showNotice } from "@/utils/alerts";
 import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
+import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { confirmAction } from "@/utils/alerts";
 
 export default function AdminMoreScreen() {
   const { session, logout } = useAuth();
   const { colors, themeMode, setThemeMode } = useAppTheme();
   const { language, setLanguage, t } = useI18n();
+  const [seedingParts, setSeedingParts] = useState(false);
 
   const themes: { mode: ThemeMode; label: string }[] = [
     { mode: "light", label: t("themeLight") },
@@ -34,6 +37,33 @@ export default function AdminMoreScreen() {
       async () => {
         await logout();
         router.replace("/login");
+      },
+    );
+  };
+
+  const handleSeedDefaultParts = () => {
+    if (session?.role !== "admin" || seedingParts) return;
+    const actor = session;
+
+    confirmAction(
+      t("seedDefaultPartsTitle"),
+      t("seedDefaultPartsConfirmMessage"),
+      t("confirm"),
+      t("cancel"),
+      async () => {
+        setSeedingParts(true);
+        try {
+          const addedCount = await seedDefaultStoreParts(actor);
+          showNotice(
+            t("tabStore"),
+            addedCount > 0
+              ? `${addedCount} ${t("seedPartsAddedSuffix")}`
+              : t("seedPartsAlreadyExist"),
+            addedCount > 0 ? "success" : "info",
+          );
+        } finally {
+          setSeedingParts(false);
+        }
       },
     );
   };
@@ -73,14 +103,68 @@ export default function AdminMoreScreen() {
         </AppCard>
       </Pressable>
 
-      <AppCard>
-        <Text style={[styles.label, { color: colors.text }]}>
-          {t("actionReports")}
-        </Text>
-        <Text style={{ color: colors.textMuted, fontSize: 13 }}>
-          {t("comingNextPhase")}
-        </Text>
-      </AppCard>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("actionReports")}
+        onPress={() => router.push("/reports" as never)}
+        style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
+      >
+        <AppCard style={styles.menuCard}>
+          <IconCircle icon="document-text-outline" variant="soft" size={42} />
+          <View style={styles.menuDetails}>
+            <Text style={[styles.menuTitle, { color: colors.text }]}>
+              {t("actionReports")}
+            </Text>
+            <Text style={[styles.menuSubtitle, { color: colors.textMuted }]}>
+              {t("reportsSubtitle")}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
+        </AppCard>
+      </Pressable>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("orgSettingsTitle")}
+        onPress={() => router.push("/settings/organization" as never)}
+        style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
+      >
+        <AppCard style={styles.menuCard}>
+          <IconCircle icon="business-outline" variant="soft" size={42} />
+          <View style={styles.menuDetails}>
+            <Text style={[styles.menuTitle, { color: colors.text }]}>
+              {t("orgSettingsTitle")}
+            </Text>
+            <Text style={[styles.menuSubtitle, { color: colors.textMuted }]}>
+              {t("orgSettingsSubtitle")}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
+        </AppCard>
+      </Pressable>
+
+      {session?.role === "admin" ? (
+        <AppCard>
+          <Text style={[styles.label, { color: colors.text }]}>
+            {t("seedDefaultPartsTitle")}
+          </Text>
+          <Text
+            style={{
+              color: colors.textMuted,
+              fontSize: 13,
+              marginBottom: 12,
+            }}
+          >
+            {t("seedDefaultPartsDescription")}
+          </Text>
+          <AppButton
+            label={t("seedDefaultPartsButton")}
+            variant="outline"
+            loading={seedingParts}
+            onPress={handleSeedDefaultParts}
+          />
+        </AppCard>
+      ) : null}
 
       <AppCard>
         <Text style={[styles.label, { color: colors.text }]}>

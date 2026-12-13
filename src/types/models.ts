@@ -70,6 +70,7 @@ export type DeviceCategory =
   | "ro_membrane"
   | "membrane_wash_valve"
   | "rotameters_gauges"
+  | "pump_valve"
   | "custom";
 
 export type DeviceActionType =
@@ -155,12 +156,13 @@ export interface Plant {
 }
 
 export interface UnitDevice {
-  deviceId: string; // PANEL_1, FV_1, FV_2, MF_1, MF_2, MF_3
+  deviceId: string; // PANEL_1, FV_1, MF_1, etc.
+  inventoryItemId?: string | null; // FK -> inventoryItems/{itemId}
   sequenceOrder: number;
   deviceCategory: DeviceCategory;
   instanceNumber: number;
-  deviceLabel: string; // e.g., "Micron Filter #1", "Filter Vessel #1 (PSF - Sand)"
-  subType?: string; // e.g., "5-Micron PP Spun", "PSF - Sand", "ACF - Carbon"
+  deviceLabel: string;
+  subType?: string;
   brandAndModel?: string;
   technicalSpecs?: string;
   allowedActions: DeviceActionType[];
@@ -230,6 +232,8 @@ export type InventoryUnit =
   | "Boxes";
 export type StockMovementType = "IN" | "OUT" | "USED" | "DAMAGED" | "ADJUST";
 
+export type PlantScope = "Commercial" | "Domestic" | "Both";
+
 export interface InventoryItem {
   itemId: string;
   itemName: string;
@@ -237,7 +241,16 @@ export interface InventoryItem {
   unit: InventoryUnit;
   currentStock: number;
   minStockAlert: number;
-  imageUrl?: string | null; // Small compressed Base64 Data URI (stored in Firestore — free)
+  imageUrl?: string | null; // Small compressed Base64 Data URI
+  // Store-Linked RO Unit Device Metadata
+  plantScope?: PlantScope; // Commercial | Domestic | Both (default: Commercial)
+  isUnitDevice?: boolean; // true = selectable when configuring RO Unit devices
+  deviceCategory?: DeviceCategory; // Drives allowedActions on RO Units
+  subType?: string; // e.g. "5-Micron PP Spun", "8040 Side-Port 300 PSI"
+  brandAndModel?: string; // e.g. "LCM Intelligent RO Controller"
+  technicalSpecs?: string; // e.g. "230V AC, 0-7 Bar"
+  consumableName?: string; // Optional consumable replaced inside this device
+  workerPurposeNote?: string; // Short operator description & maintenance tip
   notes?: string;
   status: RecordStatus;
   createdBy: string;
@@ -403,6 +416,7 @@ export interface MasterCodeCounters {
   lastPlantSeq: number;
   lastUnitSeq: number;
   lastMaintenanceSeq: number;
+  lastOrderSeq?: number;
 }
 
 export interface ActivityLog {
@@ -412,4 +426,45 @@ export interface ActivityLog {
   performedByUserId: string;
   performedByName: string;
   createdAt: FirestoreTimestamp;
+}
+
+export type PurchaseOrderStatus = "ordered" | "received" | "cancelled";
+export type OrderShareChannel = "pdf" | "whatsapp" | "email";
+
+export interface PurchaseOrderItem {
+  itemId: string;
+  itemName: string;
+  category?: string;
+  plantScope?: PlantScope;
+  unit: InventoryUnit;
+  currentStockAtOrder: number;
+  orderQty: number;
+  brandAndModel?: string;
+  subType?: string;
+  technicalSpecs?: string;
+}
+
+export interface PurchaseOrder {
+  orderId: string;
+  orderCode: string; // ORD001, ORD002...
+  orderDate: string; // YYYY-MM-DD
+  dealerName: string;
+  dealerPhone: string;
+  dealerEmail: string;
+  remarks: string;
+  includeCurrentStock: boolean;
+  items: PurchaseOrderItem[];
+  totalItemsCount: number;
+  totalOrderQty: number;
+  sharedVia: OrderShareChannel[];
+  status: PurchaseOrderStatus;
+  createdByUserId: string;
+  createdByName: string;
+  createdByRole: UserRole;
+  createdAt: FirestoreTimestamp;
+  receivedByUserId?: string | null;
+  receivedByName?: string | null;
+  receivedAt?: FirestoreTimestamp | null;
+  cancelledByName?: string | null;
+  cancelledAt?: FirestoreTimestamp | null;
 }

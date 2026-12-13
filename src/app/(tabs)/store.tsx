@@ -1,39 +1,45 @@
 import {
-    MovementModalMode,
-    StockMovementModal,
+  MovementModalMode,
+  StockMovementModal,
 } from "@/components/store/StockMovementModal";
 import {
-    AppCard,
-    IconCircle,
-    SelectChip,
-    StatusPill,
+  AppCard,
+  IconCircle,
+  SelectChip,
+  StatusPill,
 } from "@/components/ui/BaseUI";
 import { useAuth } from "@/context/AuthContext";
 import { useAppTheme, useI18n } from "@/context/SettingsContext";
+import { resolvePartImageSource } from "@/constants/partAssetImages";
 import { getAllPlants } from "@/services/assetService";
 import {
-    getAllInventoryItems,
-    getCachedActiveInventory,
+  getAllInventoryItems,
+  getCachedActiveInventory,
 } from "@/services/inventoryService";
 import { InventoryItem, Plant } from "@/types/models";
 import { showNotice } from "@/utils/alerts";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
-import { Redirect, router, useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
 import {
-    ActivityIndicator,
-    Pressable,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
+  Redirect,
+  router,
+  useFocusEffect,
+  useLocalSearchParams,
+} from "expo-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-type StockFilter = "all" | "low" | "out" | "inactive";
+type StockFilter = "all" | "alert" | "low" | "out" | "inactive";
 
 export default function StoreHubScreen() {
   const { session, isOnline } = useAuth();
@@ -56,6 +62,13 @@ export default function StoreHubScreen() {
   // Quick Stock Movement Modal state
   const [modalItem, setModalItem] = useState<InventoryItem | null>(null);
   const [modalMode, setModalMode] = useState<MovementModalMode>("in");
+  const { filter } = useLocalSearchParams<{ filter?: string }>();
+
+  useEffect(() => {
+    if (filter === "alert" || filter === "low" || filter === "out") {
+      setStockFilter(filter);
+    }
+  }, [filter]);
 
   const loadData = useCallback(
     async (isRefresh = false) => {
@@ -127,6 +140,12 @@ export default function StoreHubScreen() {
         ) {
           return false;
         }
+        if (
+          stockFilter === "alert" &&
+          !(item.currentStock <= item.minStockAlert)
+        ) {
+          return false;
+        }
         if (stockFilter === "out" && item.currentStock !== 0) {
           return false;
         }
@@ -192,14 +211,59 @@ export default function StoreHubScreen() {
             </Text>
           </View>
 
-          {isAdmin ? (
-            <IconCircle
-              icon="add"
-              variant="solid"
-              size={44}
-              onPress={() => router.push("/store/item-form" as never)}
-            />
-          ) : null}
+          <View
+            style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+          >
+            {canManageStock ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("orderPartsBtn")}
+                onPress={() => router.push("/store/order-parts" as never)}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  backgroundColor: colors.primarySoft,
+                  paddingHorizontal: 12,
+                  height: 44,
+                  borderRadius: 22,
+                }}
+              >
+                <Ionicons
+                  name="cart-outline"
+                  size={18}
+                  color={colors.primary}
+                />
+                <Text
+                  style={{
+                    color: colors.primary,
+                    fontSize: 13,
+                    fontWeight: "800",
+                  }}
+                >
+                  {t("orderPartsBtn")}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {canManageStock ? (
+              <IconCircle
+                icon="receipt-outline"
+                variant="soft"
+                size={44}
+                onPress={() => router.push("/store/order-history" as never)}
+              />
+            ) : null}
+
+            {isAdmin ? (
+              <IconCircle
+                icon="add"
+                variant="solid"
+                size={44}
+                onPress={() => router.push("/store/item-form" as never)}
+              />
+            ) : null}
+          </View>
         </View>
 
         {/* 3-Card Summary KPI Strip (0 Extra Reads) */}
@@ -346,15 +410,16 @@ export default function StoreHubScreen() {
         ) : (
           filteredItems.map((item) => {
             const badge = stockBadge(item);
+            const imgSource = resolvePartImageSource(item.imageUrl);
             return (
               <AppCard key={item.itemId} style={styles.itemCard}>
                 <Pressable
                   onPress={() => router.push(`/store/${item.itemId}` as never)}
                   style={styles.itemTop}
                 >
-                  {item.imageUrl ? (
+                  {imgSource ? (
                     <Image
-                      source={{ uri: item.imageUrl }}
+                      source={imgSource}
                       style={{
                         width: 48,
                         height: 48,
@@ -371,8 +436,12 @@ export default function StoreHubScreen() {
                       {item.itemName}
                     </Text>
                     <Text style={[styles.itemSub, { color: colors.textMuted }]}>
-                      {item.category || "Other"} • {t("minStockAlert")}:{" "}
-                      {item.minStockAlert} {item.unit}
+                      {item.category || "Other"} •{" "}
+                      {item.plantScope ?? "Commercial"}
+                      {item.isUnitDevice ? ` • ${t("roDeviceTag")}` : ""}
+                    </Text>
+                    <Text style={[styles.itemSub, { color: colors.textMuted }]}>
+                      {t("minStockAlert")}: {item.minStockAlert} {item.unit}
                     </Text>
                     {item.notes ? (
                       <Text
