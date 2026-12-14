@@ -5,11 +5,16 @@ import {
 } from "@/constants/theme";
 import { useAppTheme } from "@/context/SettingsContext";
 import { Ionicons } from "@expo/vector-icons";
+import { triggerTapHaptic } from "@/utils/haptics";
 import React, { useState } from "react";
 import {
   ActivityIndicator,
+  AccessibilityInfo,
+  Animated,
   Pressable,
+  PressableStateCallbackType,
   ScrollView,
+  StyleProp,
   StyleSheet,
   Text,
   TextInput,
@@ -18,6 +23,66 @@ import {
   ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+
+export function TactilePressable({
+  children,
+  onPress,
+  disabled,
+  style,
+}: {
+  children: React.ReactNode;
+  onPress?: () => void;
+  disabled?: boolean;
+  style?: StyleProp<ViewStyle> | ((state: PressableStateCallbackType) => StyleProp<ViewStyle>);
+}) {
+  const [scale] = useState(() => new Animated.Value(1));
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  React.useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then(setReduceMotion)
+      .catch(() => setReduceMotion(false));
+  }, []);
+
+  const animateTo = (toValue: number) => {
+    if (reduceMotion) {
+      scale.setValue(1);
+      return;
+    }
+    Animated.spring(scale, {
+      toValue,
+      useNativeDriver: true,
+      speed: 35,
+      bounciness: 4,
+    }).start();
+  };
+
+  return (
+    <Pressable
+      disabled={disabled || !onPress}
+      onPress={onPress}
+      onPressIn={() => {
+        triggerTapHaptic();
+        animateTo(0.96);
+      }}
+      onPressOut={() => animateTo(1)}
+      style={style}
+    >
+      <Animated.View
+        style={{
+          width: "100%",
+          height: "100%",
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          transform: [{ scale }],
+        }}
+      >
+        {children}
+      </Animated.View>
+    </Pressable>
+  );
+}
 
 export function AppScreen({
   children,
@@ -62,7 +127,10 @@ export function AppCard({
     <View
       style={[
         styles.card,
-        { backgroundColor: colors.surface },
+        {
+          backgroundColor: colors.surface,
+          ...(isDark ? { borderColor: colors.border, borderWidth: 1 } : {}),
+        },
         getCardShadow(colors, isDark),
         style,
       ]}
@@ -195,7 +263,7 @@ export function CompactKpiCard({
   const activeAccent = getCardAccents(isDark)[alertFlag ? "rose" : accent];
 
   return (
-    <Pressable
+    <TactilePressable
       onPress={onPress}
       disabled={!onPress}
       style={({ pressed }) => [
@@ -234,7 +302,10 @@ export function CompactKpiCard({
 
       <View style={styles.kpiTextCol}>
         <Text
-          style={[styles.compactKpiVal, { color: activeAccent.valueColor }]}
+          style={[
+            styles.compactKpiVal,
+            { color: activeAccent.valueColor, fontVariant: ["tabular-nums"] },
+          ]}
           numberOfLines={1}
         >
           {value}
@@ -246,7 +317,7 @@ export function CompactKpiCard({
           {label}
         </Text>
       </View>
-    </Pressable>
+    </TactilePressable>
   );
 }
 
@@ -271,7 +342,7 @@ export function QuickActionCard({
   const palette = getCardAccents(isDark)[accent];
 
   return (
-    <Pressable
+    <TactilePressable
       onPress={onPress}
       style={({ pressed }) => [
         styles.qaCard,
@@ -303,7 +374,7 @@ export function QuickActionCard({
       </View>
 
       <Ionicons name="chevron-forward" size={18} color={palette.iconBg} />
-    </Pressable>
+    </TactilePressable>
   );
 }
 
@@ -364,7 +435,12 @@ export function KeyValueRow({
       ]}
     >
       <Text style={[styles.kvKey, { color: colors.textMuted }]}>{label}</Text>
-      <Text style={[styles.kvVal, { color: valueColor ?? colors.text }]}>
+      <Text
+        style={[
+          styles.kvVal,
+          { color: valueColor ?? colors.text, fontVariant: ["tabular-nums"] },
+        ]}
+      >
         {value || "—"}
       </Text>
     </View>
@@ -394,7 +470,7 @@ export function AppButton({
   const borderColor = variant === "outline" ? colors.primary : "transparent";
 
   return (
-    <Pressable
+    <TactilePressable
       onPress={onPress}
       disabled={loading}
       style={({ pressed }) => [
@@ -413,7 +489,7 @@ export function AppButton({
       ) : (
         <Text style={[styles.buttonText, { color: textColor }]}>{label}</Text>
       )}
-    </Pressable>
+    </TactilePressable>
   );
 }
 

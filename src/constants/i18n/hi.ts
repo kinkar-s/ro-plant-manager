@@ -560,4 +560,9 @@ export const hi: Record<TranslationKey, string> = {
   calcConfigSavedMsg: "कैलकुलेटर सेटिंग्स और मोटर प्रीसेट सेव हो गए।",
   confirmResetCalcConfig:
     "क्या सभी कैलकुलेटर नियम और प्रीसेट डिफ़ॉल्ट पर रीसेट करें?",
+  // Dada Bhagwan Foundation Branding
+  jaiSachchidanand: "जय सच्चिदानंद",
+  selectLanguageLabel: "भाषा चुनें",
+  sevaPortalTitle: "दादा भगवान फाउंडेशन — RO सेवा पोर्टल",
+  visitWebsiteBtn: "dadabhagwan.org देखें",
 };

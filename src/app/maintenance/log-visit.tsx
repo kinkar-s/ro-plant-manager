@@ -917,6 +917,7 @@ export default function LogVisitScreen() {
                               color: colors.primary,
                               fontSize: 18,
                               fontWeight: "800",
+                              fontVariant: ["tabular-nums"],
                             }}
                           >
                             {liveMetrics.calculatedTotalLitres ?? "--"} L
@@ -933,6 +934,7 @@ export default function LogVisitScreen() {
                               color: colors.primary,
                               fontSize: 18,
                               fontWeight: "800",
+                              fontVariant: ["tabular-nums"],
                             }}
                           >
                             {liveMetrics.recoveryPercent !== null

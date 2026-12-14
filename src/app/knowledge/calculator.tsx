@@ -7,6 +7,7 @@ import {
     SelectChip,
     StatusPill,
 } from "@/components/ui/BaseUI";
+import { AmpereZoneBar } from "@/components/knowledge/AmpereZoneBar";
 import { LANGUAGES } from "@/constants/i18n";
 import {
     AUTO_MPV_BRANDS,
@@ -48,10 +49,11 @@ import {
     Plant,
 } from "@/types/models";
 import { showNotice } from "@/utils/alerts";
+import { triggerErrorHaptic } from "@/utils/haptics";
 import { parseOptionalNumber } from "@/utils/roCalculations";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, router, useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     ActivityIndicator,
     Pressable,
@@ -213,6 +215,18 @@ export default function LcmCalculatorScreen() {
         : [],
     [hasAuditValues, effectiveInput, result, auditInput],
   );
+
+  const prevDangerCountRef = useRef(0);
+
+  useEffect(() => {
+    const dangerCount = auditFindings.filter(
+      (finding) => finding.severity === "danger",
+    ).length;
+    if (dangerCount > prevDangerCountRef.current) {
+      triggerErrorHaptic();
+    }
+    prevDangerCountRef.current = dangerCount;
+  }, [auditFindings]);
 
   const rwpPresets = useMemo(
     () =>
@@ -571,6 +585,11 @@ export default function LcmCalculatorScreen() {
               <View style={{ marginVertical: 8, alignSelf: "flex-start" }}>
                 <StatusPill label={rwpAcc.label} tone={rwpAcc.tone} />
               </View>
+              <AmpereZoneBar
+                dryRunAmp={result.summary.rwp.dryRunAmp}
+                highAmp={result.summary.rwp.highAmpLimit}
+                runningAmp={result.summary.rwp.estimatedRunningAmp}
+              />
 
               {rwpPresets.length > 0 ? (
                 <>
@@ -726,6 +745,11 @@ export default function LcmCalculatorScreen() {
               <View style={{ marginVertical: 8, alignSelf: "flex-start" }}>
                 <StatusPill label={hppAcc.label} tone={hppAcc.tone} />
               </View>
+              <AmpereZoneBar
+                dryRunAmp={result.summary.hpp.dryRunAmp}
+                highAmp={result.summary.hpp.highAmpLimit}
+                runningAmp={result.summary.hpp.estimatedRunningAmp}
+              />
 
               {hppPresets.length > 0 ? (
                 <>

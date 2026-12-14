@@ -13,6 +13,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { confirmAction } from "@/utils/alerts";
+import { SevaPortalFooter } from "@/components/SevaPortalFooter";
 
 export default function ProfileScreen() {
   const { session, logout } = useAuth();
@@ -123,6 +124,8 @@ export default function ProfileScreen() {
         variant="danger"
         onPress={handleLogout}
       />
+
+      <SevaPortalFooter />
     </AppScreen>
   );
 }

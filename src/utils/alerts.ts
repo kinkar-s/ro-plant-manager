@@ -1,3 +1,9 @@
+import {
+  triggerErrorHaptic,
+  triggerSuccessHaptic,
+  triggerWarningHaptic,
+} from "@/utils/haptics";
+
 export type MessageTone = "success" | "warning" | "error" | "info";
 
 export interface GlobalMessage {
@@ -33,6 +39,9 @@ export function getActiveMessage() {
 }
 
 export function showNotice(title: string, message: string, tone: MessageTone = "info") {
+  if (tone === "success") triggerSuccessHaptic();
+  if (tone === "warning") triggerWarningHaptic();
+  if (tone === "error") triggerErrorHaptic();
   publishMessage({ id: ++nextMessageId, title, message, tone });
 }
 
@@ -43,6 +52,7 @@ export function confirmAction(
   cancelLabel: string,
   onConfirm: () => void | Promise<void>,
 ) {
+  triggerWarningHaptic();
   publishMessage({
     id: ++nextMessageId,
     title,

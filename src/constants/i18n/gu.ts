@@ -559,4 +559,9 @@ export const gu: Record<TranslationKey, string> = {
   calcConfigSavedMsg: "કેલ્ક્યુલેટર સેટિંગ્સ અને મોટર પ્રીસેટ્સ સેવ થઈ ગયા.",
   confirmResetCalcConfig:
     "શું બધા કેલ્ક્યુલેટર નિયમો અને પ્રીસેટ્સ ડિફોલ્ટ પર રીસેટ કરવા છે?",
+  // Dada Bhagwan Foundation Branding
+  jaiSachchidanand: "જય સચ્ચિદાનંદ",
+  selectLanguageLabel: "ભાષા પસંદ કરો",
+  sevaPortalTitle: "દાદા ભગવાન ફાઉન્ડેશન — RO સેવા પોર્ટલ",
+  visitWebsiteBtn: "dadabhagwan.org જુઓ",
 };

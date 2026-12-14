@@ -574,7 +574,7 @@ const styles = StyleSheet.create({
     marginBottom: 0,
     alignItems: "center",
   },
-  kpiVal: { fontSize: 22, fontWeight: "800" },
+  kpiVal: { fontSize: 22, fontWeight: "800", fontVariant: ["tabular-nums"] },
   kpiLbl: {
     fontSize: 11,
     fontWeight: "600",

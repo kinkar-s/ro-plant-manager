@@ -3,9 +3,10 @@ import {
     AppCard,
     AppInput,
     AppScreen,
-    SelectChip,
 } from "@/components/ui/BaseUI";
-import { LANGUAGES, type TranslationKey } from "@/constants/i18n";
+import { BrandLoginHeader } from "@/components/branding/BrandLoginHeader";
+import { type TranslationKey } from "@/constants/i18n";
+import { BRAND_INFO } from "@/constants/branding";
 import { useAuth } from "@/context/AuthContext";
 import { useAppTheme, useI18n } from "@/context/SettingsContext";
 import { AuthError } from "@/services/authService";
@@ -14,6 +15,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import {
     KeyboardAvoidingView,
+    Linking,
     Platform,
     Pressable,
     StyleSheet,
@@ -24,7 +26,7 @@ import {
 
 export default function LoginScreen() {
   const { colors, isDark, setThemeMode } = useAppTheme();
-  const { language, setLanguage, t } = useI18n();
+  const { t } = useI18n();
   const { login } = useAuth();
 
   const [mobile, setMobile] = useState("");
@@ -57,16 +59,6 @@ export default function LoginScreen() {
       >
         {/* Top Bar: Language Pills + Quick Theme Toggle */}
         <View style={styles.topBar}>
-          <View style={styles.langRow}>
-            {LANGUAGES.map((item) => (
-              <SelectChip
-                key={item.code}
-                label={item.nativeLabel}
-                selected={language === item.code}
-                onPress={() => void setLanguage(item.code)}
-              />
-            ))}
-          </View>
           <Pressable
             onPress={() => void setThemeMode(isDark ? "light" : "dark")}
             style={[
@@ -83,19 +75,7 @@ export default function LoginScreen() {
         </View>
 
         {/* Brand Header */}
-        <View style={styles.brand}>
-          <View
-            style={[styles.logoBox, { backgroundColor: colors.primarySoft }]}
-          >
-            <Ionicons name="water" size={34} color={colors.primary} />
-          </View>
-          <Text style={[styles.title, { color: colors.text }]}>
-            {t("appName")}
-          </Text>
-          <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-            {t("loginSubtitle")}
-          </Text>
-        </View>
+        <BrandLoginHeader />
 
         {/* Login Form Card */}
         <AppCard>
@@ -175,6 +155,20 @@ export default function LoginScreen() {
             {t("forgotPinHelp")}
           </Text>
         </AppCard>
+
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Visit Seva Portal at dadabhagwan.org"
+          onPress={() => void Linking.openURL(BRAND_INFO.websiteUrl)}
+          style={({ pressed }) => [
+            styles.portalLink,
+            { opacity: pressed ? 0.7 : 1 },
+          ]}
+        >
+          <Text style={[styles.portalLinkText, { color: colors.textMuted }]}>
+            Seva Portal • dadabhagwan.org
+          </Text>
+        </Pressable>
       </KeyboardAvoidingView>
     </AppScreen>
   );
@@ -184,12 +178,11 @@ const styles = StyleSheet.create({
   container: { flexGrow: 1, justifyContent: "center" },
   topBar: {
     flexDirection: "row",
-    justifyContent: "space-between",
+    justifyContent: "flex-end",
     alignItems: "center",
     marginBottom: 24,
     gap: 8,
   },
-  langRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, flex: 1 },
   themeBtn: {
     width: 42,
     height: 42,
@@ -198,17 +191,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  brand: { alignItems: "center", marginBottom: 24 },
-  logoBox: {
-    width: 72,
-    height: 72,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 12,
-  },
-  title: { fontSize: 24, fontWeight: "800" },
-  subtitle: { fontSize: 13, marginTop: 4, textAlign: "center" },
   label: { fontSize: 13, fontWeight: "700", marginBottom: 6 },
   pinRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   pinInput: {
@@ -231,4 +213,6 @@ const styles = StyleSheet.create({
   errorBox: { padding: 10, borderRadius: 10, marginTop: 14 },
   errorText: { fontSize: 13, fontWeight: "700" },
   helper: { textAlign: "center", fontSize: 12, marginTop: 16 },
+  portalLink: { alignItems: "center", marginTop: 20, paddingVertical: 8 },
+  portalLinkText: { fontSize: 12, fontWeight: "700" },
 });

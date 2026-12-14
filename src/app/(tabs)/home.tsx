@@ -18,6 +18,8 @@ import {
 } from "@/services/dashboardService";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
+import { Image } from "expo-image";
+import { BRAND_ASSETS } from "@/constants/branding";
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
@@ -384,21 +386,30 @@ export default function HomeScreen() {
       >
         {/* Top Header */}
         <View style={styles.header}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.eyebrow, { color: colors.textMuted }]}>
-              {t("appName").toUpperCase()}
-            </Text>
-            <Text style={[styles.greeting, { color: colors.text }]}>
-              {t("welcomeBack")}, {session.fullName}
-            </Text>
-            <View style={styles.subRow}>
-              <Text style={{ color: colors.textMuted, fontSize: 13 }}>
-                {roleLabel}
-              </Text>
-              <StatusPill
-                label={isOnline ? t("online") : t("offline")}
-                tone={isOnline ? "success" : "warning"}
+          <View style={styles.headerIdentity}>
+            <View style={styles.emblemBadge}>
+              <Image
+                source={BRAND_ASSETS.emblemSmall}
+                style={{ width: 32, height: 32 }}
+                contentFit="contain"
               />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.eyebrow, { color: colors.textMuted }]}>
+                DADA BHAGWAN FOUNDATION
+              </Text>
+              <Text style={[styles.greeting, { color: colors.text }]}>
+                {t("welcomeBack")}, {session.fullName}
+              </Text>
+              <View style={styles.subRow}>
+                <Text style={{ color: colors.textMuted, fontSize: 13 }}>
+                  {roleLabel}
+                </Text>
+                <StatusPill
+                  label={isOnline ? t("online") : t("offline")}
+                  tone={isOnline ? "success" : "warning"}
+                />
+              </View>
             </View>
           </View>
 
@@ -593,6 +604,17 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 14,
     gap: 10,
+  },
+  headerIdentity: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10 },
+  emblemBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: "#0F2C59",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "rgba(245,158,11,0.4)",
   },
   eyebrow: { fontSize: 11, fontWeight: "700", letterSpacing: 0.7 },
   greeting: { fontSize: 21, fontWeight: "800", marginTop: 2 },

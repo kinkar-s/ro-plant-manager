@@ -11,6 +11,8 @@ export interface BundledAssetImage {
 const SYSTEM_IMAGE_PATTERNS: RegExp[] = [
   /^tabIcons\//i,
   /^android-icon-/i,
+  /^dbf-/i,
+  /^adaptive-icon\.png$/i,
   /^expo-/i,
   /^react-logo/i,
   /^(favicon|icon|logo-glow|splash-icon|tutorial-web)\.png$/i,

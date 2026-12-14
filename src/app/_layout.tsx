@@ -1,9 +1,11 @@
 import { GlobalMessageHost } from "@/components/ui/GlobalMessageHost";
+import { SevaSplashOverlay } from "@/components/ui/SevaSplashOverlay";
 import { AuthProvider } from "@/context/AuthContext";
 import { SettingsProvider, useAppTheme } from "@/context/SettingsContext";
 import { SyncProvider } from "@/context/SyncContext";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useCallback, useState } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 function AppNavigator() {
@@ -48,12 +50,18 @@ function AppNavigator() {
 }
 
 export default function RootLayout() {
+  const [splashDone, setSplashDone] = useState(false);
+  const handleSplashFinish = useCallback(() => setSplashDone(true), []);
+
   return (
     <SafeAreaProvider>
       <SettingsProvider>
         <AuthProvider>
           <SyncProvider>
             <AppNavigator />
+            {!splashDone ? (
+              <SevaSplashOverlay onFinish={handleSplashFinish} />
+            ) : null}
             <GlobalMessageHost />
           </SyncProvider>
         </AuthProvider>

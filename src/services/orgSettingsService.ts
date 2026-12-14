@@ -9,7 +9,7 @@ const ORG_SETTINGS_DOC_ID = "organization";
 const ORG_SETTINGS_CACHE_KEY = "ro_org_settings_cache_v1";
 
 export const DEFAULT_ORG_SETTINGS: OrganizationSettings = {
-  organizationName: "RO Plant Management",
+  organizationName: "Dada Bhagwan Foundation — RO Seva",
   contactNumber: "",
   address: "",
   logoUrl: null,

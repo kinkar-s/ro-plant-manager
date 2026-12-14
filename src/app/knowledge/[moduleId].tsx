@@ -6,6 +6,8 @@ import {
     SelectChip,
 } from "@/components/ui/BaseUI";
 import { LANGUAGES } from "@/constants/i18n";
+import { LcmSimulatorWidget } from "@/components/knowledge/LcmSimulatorWidget";
+import { RoFlowDiagram } from "@/components/knowledge/RoFlowDiagram";
 import { getCardAccents } from "@/constants/theme";
 import { getLocalizedText } from "@/constants/trainingGuideData";
 import { useAuth } from "@/context/AuthContext";
@@ -512,6 +514,9 @@ export default function TrainingModuleDetailScreen() {
               </Text>
             </Pressable>
           </View>
+
+          {moduleData.moduleId === "mod_1" ? <RoFlowDiagram /> : null}
+          {moduleData.moduleId === "mod_3" ? <LcmSimulatorWidget /> : null}
 
           {/* Sections & Structured Blocks */}
           {moduleData.sections.map((section) => (

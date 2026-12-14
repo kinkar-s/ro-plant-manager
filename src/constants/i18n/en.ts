@@ -563,6 +563,11 @@ export const en = {
   calcConfigSavedMsg: "Calculator settings and motor presets saved.",
   confirmResetCalcConfig:
     "Reset all calculator rules & presets to company defaults?",
+  // Dada Bhagwan Foundation Branding
+  jaiSachchidanand: "Jai Sachchidanand",
+  selectLanguageLabel: "Select Language",
+  sevaPortalTitle: "Dada Bhagwan Foundation — RO Seva Portal",
+  visitWebsiteBtn: "Visit dadabhagwan.org",
 };
 
 export type TranslationKey = keyof typeof en;
