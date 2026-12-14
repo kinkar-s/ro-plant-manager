@@ -5,6 +5,7 @@ import {
     SelectChip,
     StatusPill,
 } from "@/components/ui/BaseUI";
+import { DEFAULT_TRAINING_MODULES } from "@/constants/trainingGuideData";
 import { getCardShadow } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { useAppTheme, useI18n } from "@/context/SettingsContext";
@@ -502,7 +503,8 @@ export default function UserManagementScreen() {
                       >
                         {t("plantsAssigned")}: {u.assignedPlantIds?.length ?? 0}{" "}
                         • {t("trainingProgress")}:{" "}
-                        {u.completedTrainingDeviceIds?.length ?? 0}/11
+                        {u.completedTrainingModuleIds?.length ?? 0}/
+                        {DEFAULT_TRAINING_MODULES.length}
                       </Text>
                     ) : null}
                   </View>

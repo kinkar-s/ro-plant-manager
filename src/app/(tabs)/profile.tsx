@@ -2,14 +2,16 @@ import {
     AppButton,
     AppCard,
     AppScreen,
+    IconCircle,
     SelectChip,
 } from "@/components/ui/BaseUI";
 import { LANGUAGES } from "@/constants/i18n";
 import type { ThemeMode } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { useAppTheme, useI18n } from "@/context/SettingsContext";
+import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { confirmAction } from "@/utils/alerts";
 
 export default function ProfileScreen() {
@@ -53,6 +55,36 @@ export default function ProfileScreen() {
           {session.role.replace("_", " ").toUpperCase()}
         </Text>
       </AppCard>
+
+      <Pressable
+        onPress={() => router.push("/knowledge" as never)}
+        style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
+      >
+        <AppCard style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <IconCircle icon="school-outline" variant="soft" size={42} />
+          <View style={{ flex: 1 }}>
+            <Text
+              style={{ color: colors.text, fontSize: 15, fontWeight: "800" }}
+            >
+              {t("trainingHubTitle")}
+            </Text>
+            <Text
+              style={{
+                color: colors.textMuted,
+                fontSize: 12,
+                marginTop: 2,
+              }}
+            >
+              {t("trainingHubSubtitle")}
+            </Text>
+          </View>
+          <Ionicons
+            name="chevron-forward"
+            size={20}
+            color={colors.textMuted}
+          />
+        </AppCard>
+      </Pressable>
 
       <AppCard>
         <Text style={[styles.label, { color: colors.text }]}>

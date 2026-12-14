@@ -13,4 +13,5 @@ export const COLLECTIONS = {
   ACTIVITY_LOGS: "activityLogs",
   DEVICE_GUIDES: "deviceGuides",
   PURCHASE_ORDERS: "purchaseOrders",
+  TRAINING_OVERRIDES: "trainingOverrides",
 } as const;

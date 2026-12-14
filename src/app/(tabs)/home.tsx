@@ -274,6 +274,13 @@ export default function HomeScreen() {
             accent: "amber",
             route: "/(tabs)/store",
           },
+          {
+            label: "trainingHubTitle",
+            subtitle: "trainingHubSubtitle",
+            icon: "book-outline",
+            accent: "indigo",
+            route: "/knowledge",
+          },
         ]
       : session.role === "store_manager"
         ? [
@@ -291,6 +298,13 @@ export default function HomeScreen() {
               accent: "teal",
               route: "/(tabs)/store",
             },
+            {
+              label: "trainingHubTitle",
+              subtitle: "trainingHubSubtitle",
+              icon: "book-outline",
+              accent: "indigo",
+              route: "/knowledge",
+            },
           ]
         : [
             {
@@ -306,6 +320,13 @@ export default function HomeScreen() {
               icon: "water-outline",
               accent: "blue",
               route: "/(tabs)/plants",
+            },
+            {
+              label: "trainingHubTitle",
+              subtitle: "trainingHubSubtitle",
+              icon: "book-outline",
+              accent: "indigo",
+              route: "/knowledge",
             },
           ];
 

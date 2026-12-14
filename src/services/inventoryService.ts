@@ -1,7 +1,6 @@
 import { db } from "@/config/firebase";
 import { COLLECTIONS } from "@/constants/collections";
 import type { TranslationKey } from "@/constants/i18n";
-import seedPartsJson from "@/constants/seedInventoryParts.json";
 import { logAdminActivity } from "@/services/activityLogService";
 import {
   DeviceCategory,
@@ -27,7 +26,6 @@ import {
   Timestamp,
   updateDoc,
   where,
-  writeBatch,
 } from "firebase/firestore";
 import { ImageProcessError, prepareSmallImageDataUri } from "./imageService";
 
@@ -83,45 +81,6 @@ export async function getAllInventoryItems(): Promise<InventoryItem[]> {
       itemId: d.id,
     }))
     .sort((a, b) => a.itemName.localeCompare(b.itemName));
-}
-
-type SeedInventoryPart = Omit<
-  InventoryItem,
-  "itemId" | "createdBy" | "createdAt" | "updatedBy" | "updatedAt"
->;
-
-const seedParts = seedPartsJson as SeedInventoryPart[];
-
-export async function seedDefaultStoreParts(
-  actor: LocalUserSession,
-): Promise<number> {
-  if (actor.role !== "admin") {
-    throw new Error("Only an administrator can seed default store parts.");
-  }
-
-  const existing = await getAllInventoryItems();
-  const existingNames = new Set(
-    existing.map((item) => item.itemName.trim().toLowerCase()),
-  );
-  const toInsert = seedParts.filter(
-    (part) => !existingNames.has(part.itemName.trim().toLowerCase()),
-  );
-
-  if (toInsert.length === 0) return 0;
-
-  const batch = writeBatch(db);
-  for (const part of toInsert) {
-    const ref = doc(collection(db, COLLECTIONS.INVENTORY_ITEMS));
-    batch.set(ref, {
-      ...part,
-      createdBy: actor.userId,
-      createdAt: serverTimestamp(),
-      updatedBy: actor.userId,
-      updatedAt: serverTimestamp(),
-    });
-  }
-  await batch.commit();
-  return toInsert.length;
 }
 
 export async function getInventoryItemById(

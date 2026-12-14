@@ -18,6 +18,7 @@ export interface User {
   assignedPlantIds: string[]; // used for worker accounts
   employeeCode?: string;
   completedTrainingDeviceIds?: string[]; // Module 7 progress (X / 11)
+  completedTrainingModuleIds?: string[];
   lastLoginAt?: FirestoreTimestamp | null;
   createdBy: string;
   createdAt: FirestoreTimestamp;
@@ -145,6 +146,7 @@ export interface Plant {
   model?: string;
   serialNumber?: string;
   thresholds?: PlantThresholds;
+  lcmPanelProfile?: LcmCalculatorInput | null;
   assignedWorkerIds: string[];
   status: AssetStatus;
   remarks?: string;
@@ -467,4 +469,187 @@ export interface PurchaseOrder {
   receivedAt?: FirestoreTimestamp | null;
   cancelledByName?: string | null;
   cancelledAt?: FirestoreTimestamp | null;
+}
+
+// ============================================================================
+// MODULE 7: OFFLINE TRAINING HUB & DYNAMIC LCM CONTROL PANEL CALCULATOR
+// ============================================================================
+export interface LocalizedText {
+  en: string;
+  hi: string;
+  gu: string;
+}
+
+export type TrainingAccent =
+  | "blue"
+  | "teal"
+  | "amber"
+  | "emerald"
+  | "rose"
+  | "indigo";
+
+export interface TrainingTextBlock {
+  id: string;
+  type: "text";
+  heading?: LocalizedText;
+  body: LocalizedText;
+}
+
+export interface TrainingBulletsBlock {
+  id: string;
+  type: "bullets";
+  heading?: LocalizedText;
+  items: LocalizedText[];
+}
+
+export interface TrainingStepsBlock {
+  id: string;
+  type: "steps";
+  heading?: LocalizedText;
+  steps: {
+    title: LocalizedText;
+    detail: LocalizedText;
+  }[];
+}
+
+export interface TrainingKeyValueBlock {
+  id: string;
+  type: "kv";
+  heading?: LocalizedText;
+  rows: {
+    key: LocalizedText;
+    value: LocalizedText;
+    highlight?: "normal" | "primary" | "success" | "warning" | "danger";
+  }[];
+}
+
+export interface TrainingCalloutBlock {
+  id: string;
+  type: "callout";
+  tone: "danger" | "warning" | "info" | "success";
+  title: LocalizedText;
+  body: LocalizedText;
+}
+
+export interface TrainingLogsheetBlock {
+  id: string;
+  type: "logsheet";
+  sheetKind: "daily_shift" | "cip_record";
+  title: LocalizedText;
+  description: LocalizedText;
+}
+
+export type TrainingContentBlock =
+  | TrainingTextBlock
+  | TrainingBulletsBlock
+  | TrainingStepsBlock
+  | TrainingKeyValueBlock
+  | TrainingCalloutBlock
+  | TrainingLogsheetBlock;
+
+export interface TrainingSection {
+  sectionId: string;
+  title: LocalizedText;
+  blocks: TrainingContentBlock[];
+}
+
+export interface TrainingModule {
+  moduleId: string; // e.g. "mod_1", "mod_2", or "custom_..."
+  order: number;
+  icon: string; // Ionicons glyph name
+  accent: TrainingAccent;
+  title: LocalizedText;
+  subtitle: LocalizedText;
+  badgeLabel?: LocalizedText;
+  sections: TrainingSection[];
+  isCustom?: boolean;
+  isEditedOverride?: boolean;
+  isArchived?: boolean;
+  updatedBy?: string;
+  updatedAt?: FirestoreTimestamp;
+}
+
+// ============================================================================
+// LCM CONTROL PANEL CALCULATOR & MOTOR PRESETS
+// ============================================================================
+export type MotorPhase = "1-phase" | "3-phase";
+export type PanelModelType = "1:1" | "1:3" | "3:3";
+export type VoltageSenseMode = "230v_pn" | "415v_ll";
+export type RawTdsLevel = "normal" | "high";
+export type MpvControlMode = "manual" | "auto";
+export type AmpAccuracyTier = "live" | "fla" | "hp";
+
+export interface MotorPreset {
+  presetId: string;
+  name: string; // e.g. "C.R.I. DORA 50 (0.5 HP 1-Ph)"
+  role: "rwp" | "hpp" | "both";
+  phase: MotorPhase;
+  hp: number;
+  nameplateFla: number;
+  typicalRunningAmp?: number | null;
+  notes?: string;
+}
+
+export interface LcmMotorInput {
+  hp: number;
+  phase: MotorPhase;
+  nameplateFla?: number | null;
+  actualRunningAmp?: number | null;
+  presetName?: string;
+}
+
+export interface LcmCalculatorInput {
+  panelModel: PanelModelType;
+  voltageSenseMode: VoltageSenseMode;
+  rwp: LcmMotorInput;
+  hpp: LcmMotorInput;
+  hasFsvValve: boolean;
+  rawWaterTds: RawTdsLevel;
+  mpvType: MpvControlMode;
+  autoMpvBrand: string;
+  numberOfMpv: number;
+  hasOnlineTdsProbe: boolean;
+  hasDosingTankFloat: boolean;
+}
+
+export interface LcmCalculatorConfig {
+  lowVoltageTrip230: number;
+  highVoltageTrip230: number;
+  lowVoltageTrip415: number;
+  highVoltageTrip415: number;
+  highAmpMultiplierLive: number; // default 1.25
+  dryRunMultiplierLive: number; // default 0.52
+  highAmpMultiplierFla: number; // default 1.22
+  dryRunMultiplierFla: number; // default 0.48
+  afterLpTripDelay: string; // default "010–015 sec"
+  afterHpTripDelay: string; // default "000–002 sec"
+  rwpStopAfterLpDelay: string; // default "015–020 S"
+  operatingPressureRange: string; // default "8–12 kg/cm²"
+  typicalRunningAmps1Ph: Record<string, number>;
+  typicalRunningAmps3Ph: Record<string, number>;
+  motorPresets: MotorPreset[];
+  updatedBy?: string;
+  updatedAt?: FirestoreTimestamp;
+}
+
+export interface LcmAuditInput {
+  rwpHighAmp?: number | null;
+  rwpDryRunAmp?: number | null;
+  hppHighAmp?: number | null;
+  hppDryRunAmp?: number | null;
+  lowVoltage?: number | null;
+  highVoltage?: number | null;
+  rwpStopAfterLpSec?: number | null;
+  sppWorking?: boolean | null;
+  hpDryRunOn?: boolean | null;
+  voltageTripOn?: boolean | null;
+  lpsOn?: boolean | null;
+  hpsOn?: boolean | null;
+}
+
+export interface LcmAuditFinding {
+  severity: "danger" | "warning";
+  code: string;
+  title: LocalizedText;
+  detail: LocalizedText;
 }

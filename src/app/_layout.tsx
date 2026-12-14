@@ -37,6 +37,11 @@ function AppNavigator() {
         <Stack.Screen name="store/order-detail" />
         <Stack.Screen name="maintenance/log-visit" />
         <Stack.Screen name="maintenance/[maintenanceId]" />
+        <Stack.Screen name="knowledge/index" />
+        <Stack.Screen name="knowledge/[moduleId]" />
+        <Stack.Screen name="knowledge/editor" />
+        <Stack.Screen name="knowledge/calculator" />
+        <Stack.Screen name="knowledge/calculator-config" />
       </Stack>
     </>
   );
