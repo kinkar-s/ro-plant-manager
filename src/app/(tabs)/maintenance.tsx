@@ -18,10 +18,23 @@ import { getTimestampMillis } from "@/services/inventoryService";
 import {
   getAllMaintenanceLogs,
   getMaintenanceLogsByWorker,
+  getSharedLatestVisitsByUnit,
 } from "@/services/maintenanceService";
 import { MaintenanceLog, Plant, PlantUnit } from "@/types/models";
+import { getCardAccents } from "@/constants/theme";
 import { confirmAction, showNotice } from "@/utils/alerts";
 import { getLocalDateString } from "@/utils/roCalculations";
+import {
+  buildLatestVisitsByUnit,
+  compareByScheduleUrgency,
+  evaluateMaintenanceSchedule,
+  formatScheduleFrequency,
+  formatShortYmd,
+  getScheduleAlertVisual,
+  LatestVisitRecord,
+  MaintenanceScheduleInfo,
+  summarizePlantUnitsSchedule,
+} from "@/utils/maintenanceSchedule";
 import { Ionicons } from "@expo/vector-icons";
 import {
   Redirect,
@@ -29,7 +42,7 @@ import {
   useFocusEffect,
   useLocalSearchParams,
 } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -58,27 +71,30 @@ interface UnitWithPlant {
 
 export default function MaintenanceHubScreen() {
   const { session, isOnline } = useAuth();
-  const { colors } = useAppTheme();
+  const { colors, isDark } = useAppTheme();
   const { t } = useI18n();
   const { pendingQueue, pendingCount, syncing, syncNow } = useSync();
+  const { tab } = useLocalSearchParams<{ tab?: string }>();
 
   const isAdmin = session?.role === "admin";
-  const [hubTab, setHubTab] = useState<HubTab>("units");
+  const [hubTab, setHubTab] = useState<HubTab>(
+    tab === "history" || tab === "units" ? tab : "units",
+  );
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>("all");
+  const [scheduleFilter, setScheduleFilter] = useState<
+    "all" | "due_now" | "tomorrow"
+  >("all");
   const [search, setSearch] = useState("");
 
   const [unitsList, setUnitsList] = useState<UnitWithPlant[]>([]);
   const [remoteLogs, setRemoteLogs] = useState<MaintenanceLog[]>([]);
+  const [sharedLatestByUnit, setSharedLatestByUnit] = useState<
+    Record<string, LatestVisitRecord>
+  >({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const todayStr = getLocalDateString();
-  const { tab } = useLocalSearchParams<{ tab?: string }>();
-  useEffect(() => {
-    if (tab === "history" || tab === "units") {
-      setHubTab(tab);
-    }
-  }, [tab]);
   const loadData = useCallback(
     async (isRefresh = false) => {
       if (!session || session.role === "store_manager") return;
@@ -87,9 +103,10 @@ export default function MaintenanceHubScreen() {
 
       try {
         if (isAdmin) {
-          const [allPlants, logs] = await Promise.all([
+          const [allPlants, logs, shared] = await Promise.all([
             getAllPlants(),
             getAllMaintenanceLogs(),
+            getSharedLatestVisitsByUnit(undefined, isOnline),
           ]);
           const activePlants = allPlants.filter((p) => p.status !== "inactive");
           const unitGroups = await Promise.all(
@@ -102,6 +119,7 @@ export default function MaintenanceHubScreen() {
           );
           setUnitsList(unitGroups.flat());
           setRemoteLogs(logs);
+          setSharedLatestByUnit(shared.latestByUnit);
         } else {
           if (isOnline) {
             const [cached, logs] = await Promise.all([
@@ -115,6 +133,11 @@ export default function MaintenanceHubScreen() {
             );
             setUnitsList(flat);
             setRemoteLogs(logs);
+            const shared = await getSharedLatestVisitsByUnit(
+              cached.plants.map((p) => p.plantId),
+              true,
+            );
+            setSharedLatestByUnit(shared.latestByUnit);
           } else {
             const cached = await getCachedWorkerAssets();
             const flat: UnitWithPlant[] = (cached?.plants ?? []).flatMap(
@@ -124,6 +147,9 @@ export default function MaintenanceHubScreen() {
                   .map((unit) => ({ plant, unit })),
             );
             setUnitsList(flat);
+            const plantIds = (cached?.plants ?? []).map((p) => p.plantId);
+            const shared = await getSharedLatestVisitsByUnit(plantIds, false);
+            setSharedLatestByUnit(shared.latestByUnit);
           }
         }
       } catch {
@@ -154,6 +180,7 @@ export default function MaintenanceHubScreen() {
     }, [loadData]),
   );
 
+
   // Merge pending offline visits + synced Firestore logs without duplicates
   const allLogs = useMemo(() => {
     const map = new Map<string, MaintenanceLog>();
@@ -165,13 +192,56 @@ export default function MaintenanceHubScreen() {
     );
   }, [remoteLogs, pendingQueue]);
 
+  const plants = useMemo(() => {
+    const map = new Map<string, Plant>();
+    unitsList.forEach(({ plant }) => map.set(plant.plantId, plant));
+    return Array.from(map.values());
+  }, [unitsList]);
+
+  const mergedLatestByUnit = useMemo(
+    () => buildLatestVisitsByUnit([], pendingQueue, sharedLatestByUnit),
+    [pendingQueue, sharedLatestByUnit],
+  );
+
+  const scheduleByPlantId = useMemo(() => {
+    const map: Record<string, MaintenanceScheduleInfo> = {};
+    plants.forEach((plant) => {
+      map[plant.plantId] = summarizePlantUnitsSchedule(
+        plant,
+        unitsList
+          .filter((item) => item.plant.plantId === plant.plantId)
+          .map((item) => item.unit),
+        mergedLatestByUnit,
+      );
+    });
+    return map;
+  }, [plants, unitsList, mergedLatestByUnit]);
+
+  const dueNowCount = useMemo(
+    () => plants.filter((p) => scheduleByPlantId[p.plantId]?.isUrgent).length,
+    [plants, scheduleByPlantId],
+  );
+
+  const dueTomorrowCount = useMemo(
+    () =>
+      plants.filter(
+        (p) => scheduleByPlantId[p.plantId]?.status === "due_tomorrow",
+      ).length,
+    [plants, scheduleByPlantId],
+  );
+
   const loggedTodayUnitIds = useMemo(() => {
     const set = new Set<string>();
-    allLogs.forEach((l) => {
-      if (l.maintenanceDate === todayStr) set.add(l.unitId);
+    unitsList.forEach(({ plant, unit }) => {
+      const info = evaluateMaintenanceSchedule(
+        plant,
+        mergedLatestByUnit[unit.unitId] ?? null,
+        unit.unitId,
+      );
+      if (info.isDoneForCycle) set.add(unit.unitId);
     });
     return set;
-  }, [allLogs, todayStr]);
+  }, [unitsList, mergedLatestByUnit]);
 
   const stats = useMemo(() => {
     const logged = unitsList.filter((item) =>
@@ -185,16 +255,32 @@ export default function MaintenanceHubScreen() {
 
   const filteredUnits = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return unitsList;
-    return unitsList.filter(
-      ({ plant, unit }) =>
-        plant.plantName.toLowerCase().includes(q) ||
-        plant.clientName.toLowerCase().includes(q) ||
-        plant.locationName.toLowerCase().includes(q) ||
-        unit.unitName.toLowerCase().includes(q) ||
-        unit.unitCode.toLowerCase().includes(q),
-    );
-  }, [unitsList, search]);
+    return unitsList
+      .filter(({ plant, unit }) => {
+        const sched = scheduleByPlantId[plant.plantId];
+        if (scheduleFilter === "due_now" && !sched?.isUrgent) return false;
+        if (scheduleFilter === "tomorrow" && sched?.status !== "due_tomorrow")
+          return false;
+        if (!q) return true;
+        return (
+          plant.plantName.toLowerCase().includes(q) ||
+          plant.clientName.toLowerCase().includes(q) ||
+          plant.locationName.toLowerCase().includes(q) ||
+          unit.unitName.toLowerCase().includes(q) ||
+          unit.unitCode.toLowerCase().includes(q)
+        );
+      })
+      .slice()
+      .sort((a, b) => {
+        const infoA = scheduleByPlantId[a.plant.plantId];
+        const infoB = scheduleByPlantId[b.plant.plantId];
+        if (infoA && infoB) {
+          const diff = compareByScheduleUrgency(infoA, infoB);
+          if (diff !== 0) return diff;
+        }
+        return a.plant.plantName.localeCompare(b.plant.plantName);
+      });
+  }, [unitsList, search, scheduleByPlantId, scheduleFilter]);
 
   const filteredLogs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -454,6 +540,115 @@ export default function MaintenanceHubScreen() {
           ) : null}
         </View>
 
+        {hubTab === "units" ? (
+          <>
+            {dueNowCount > 0 ? (
+              <Pressable
+                onPress={() =>
+                  setScheduleFilter(
+                    scheduleFilter === "due_now" ? "all" : "due_now",
+                  )
+                }
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  backgroundColor: getCardAccents(isDark).rose.cardBg,
+                  borderColor: getCardAccents(isDark).rose.iconBg,
+                  borderWidth: 1,
+                  borderRadius: 12,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  marginBottom: 10,
+                }}
+              >
+                <Ionicons
+                  name="flag"
+                  size={16}
+                  color={getCardAccents(isDark).rose.iconBg}
+                />
+                <Text
+                  style={{
+                    flex: 1,
+                    color: getCardAccents(isDark).rose.valueColor,
+                    fontSize: 12.5,
+                    fontWeight: "800",
+                  }}
+                >
+                  {t("duePlantsAlertStrip").replace(
+                    "{count}",
+                    String(dueNowCount),
+                  )}
+                </Text>
+              </Pressable>
+            ) : dueTomorrowCount > 0 ? (
+              <Pressable
+                onPress={() =>
+                  setScheduleFilter(
+                    scheduleFilter === "tomorrow" ? "all" : "tomorrow",
+                  )
+                }
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  backgroundColor: getCardAccents(isDark).blue.cardBg,
+                  borderColor: getCardAccents(isDark).blue.border,
+                  borderWidth: 1,
+                  borderRadius: 12,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  marginBottom: 10,
+                }}
+              >
+                <Ionicons
+                  name="calendar-outline"
+                  size={16}
+                  color={getCardAccents(isDark).blue.iconBg}
+                />
+                <Text
+                  style={{
+                    flex: 1,
+                    color: getCardAccents(isDark).blue.valueColor,
+                    fontSize: 12.5,
+                    fontWeight: "800",
+                  }}
+                >
+                  {t("dueTomorrowAlertStrip").replace(
+                    "{count}",
+                    String(dueTomorrowCount),
+                  )}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                gap: 8,
+                marginBottom: 12,
+              }}
+            >
+              <SelectChip
+                label={`${t("allPlants")} (${plants.length})`}
+                selected={scheduleFilter === "all"}
+                onPress={() => setScheduleFilter("all")}
+              />
+              <SelectChip
+                label={`${t("filterDueNow")} (${dueNowCount})`}
+                selected={scheduleFilter === "due_now"}
+                onPress={() => setScheduleFilter("due_now")}
+              />
+              <SelectChip
+                label={`${t("filterDueTomorrow")} (${dueTomorrowCount})`}
+                selected={scheduleFilter === "tomorrow"}
+                onPress={() => setScheduleFilter("tomorrow")}
+              />
+            </View>
+          </>
+        ) : null}
+
         {/* History Filter Chips */}
         {hubTab === "history" ? (
           <ScrollView
@@ -518,9 +713,26 @@ export default function MaintenanceHubScreen() {
             </AppCard>
           ) : (
             filteredUnits.map(({ plant, unit }) => {
-              const doneToday = loggedTodayUnitIds.has(unit.unitId);
+              const unitSched = evaluateMaintenanceSchedule(
+                plant,
+                mergedLatestByUnit[unit.unitId] ?? null,
+                unit.unitId,
+              );
+              const schedVisual = getScheduleAlertVisual(unitSched, t);
+              const plantSched = scheduleByPlantId[plant.plantId];
               return (
-                <AppCard key={unit.unitId} style={styles.unitCard}>
+                <AppCard
+                  key={unit.unitId}
+                  style={
+                    unitSched.hasSchedule
+                      ? {
+                          ...styles.unitCard,
+                          borderLeftWidth: 4,
+                          borderLeftColor: schedVisual?.borderColor,
+                        }
+                      : styles.unitCard
+                  }
+                >
                   <View style={styles.cardTop}>
                     <IconCircle
                       icon={
@@ -546,15 +758,82 @@ export default function MaintenanceHubScreen() {
                       </Text>
                     </View>
                     <StatusPill
-                      label={doneToday ? t("loggedToday") : t("pendingToday")}
-                      tone={doneToday ? "success" : "warning"}
+                      label={schedVisual.label}
+                      tone={schedVisual.tone}
                     />
                   </View>
+                  {unitSched.lastVisit ? (
+                    <Text
+                      style={{
+                        color: colors.textMuted,
+                        fontSize: 11.5,
+                        marginTop: 6,
+                      }}
+                    >
+                      {t("maintDoneByShort")
+                        .replace(
+                          "{name}",
+                          unitSched.lastVisit.performedByName,
+                        )
+                        .replace(
+                          "{date}",
+                          formatShortYmd(unitSched.lastVisit.maintenanceDate),
+                        )}
+                      {unitSched.lastVisit.isPendingSync
+                        ? ` • ${t("maintPendingSyncShort")}`
+                        : ""}
+                    </Text>
+                  ) : null}
+                  {unitSched.hasSchedule ? (
+                    <Text
+                      style={{
+                        color: colors.textMuted,
+                        fontSize: 11.5,
+                        fontWeight: "600",
+                        marginTop: 8,
+                      }}
+                    >
+                      {formatScheduleFrequency(
+                        plant.maintenanceIntervalDays,
+                        t,
+                      )}
+                      {unitSched.lastVisitDate
+                        ? ` • ${t("maintLastVisitShort")}: ${formatShortYmd(unitSched.lastVisitDate)}`
+                        : ""}
+                      {unitSched.nextDueDate
+                        ? ` • ${t("maintNextDueShort")}: ${formatShortYmd(unitSched.nextDueDate)}`
+                        : ""}
+                      {plantSched?.unitsTotal
+                        ? ` • ${
+                            (plantSched.unitsDueCount ?? 0) === 0
+                              ? t("maintUnitsAllDoneSummary").replace(
+                                  "{total}",
+                                  String(plantSched.unitsTotal),
+                                )
+                              : t("maintUnitsPendingSummary")
+                                  .replace(
+                                    "{pending}",
+                                    String(plantSched.unitsDueCount ?? 0),
+                                  )
+                                  .replace(
+                                    "{total}",
+                                    String(plantSched.unitsTotal),
+                                  )
+                          }`
+                        : ""}
+                    </Text>
+                  ) : null}
 
                   <View style={{ marginTop: 12 }}>
                     <AppButton
-                      label={t("logVisitBtn")}
-                      variant={doneToday ? "outline" : "primary"}
+                      label={
+                        unitSched.isDoneForCycle
+                          ? t("maintViewAddExtraBtn")
+                          : t("maintLogNowBtn")
+                      }
+                      variant={
+                        unitSched.isDoneForCycle ? "outline" : "primary"
+                      }
                       onPress={() => handleOpenLogVisit(plant, unit)}
                     />
                   </View>

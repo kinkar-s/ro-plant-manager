@@ -568,6 +568,47 @@ export const en = {
   selectLanguageLabel: "Select Language",
   sevaPortalTitle: "Dada Bhagwan Foundation — RO Seva Portal",
   visitWebsiteBtn: "Visit dadabhagwan.org",
+  // Plant-Wise Maintenance Schedule & Due Alerts
+  maintenanceScheduleLabel: "Maintenance Schedule (Days)",
+  noFixedSchedule: "No Fixed",
+  scheduleDaily: "Daily (1d)",
+  scheduleEvery2Days: "Every 2 Days",
+  scheduleEvery3Days: "Every 3 Days",
+  scheduleWeekly: "Weekly (7d)",
+  customIntervalDaysLabel: "Custom Interval (Days)",
+  customIntervalPlaceholder: "e.g. 2, 3, 7, 15 (leave blank for none)",
+  everyXDaysLabel: "Every {days} Days",
+  maintOverdue1Day: "Overdue by 1 day",
+  maintOverdueByDays: "Overdue by {days} days",
+  maintPendingToday: "Pending Today",
+  maintFirstVisitDue: "First Visit Due",
+  maintDueTomorrow: "Due Tomorrow",
+  maintDueInDays: "Due in {days} days",
+  maintLastVisitShort: "Last",
+  maintNextDueShort: "Next",
+  filterDueNow: "Due / Overdue",
+  filterDueTomorrow: "Tomorrow",
+  duePlantsAlertStrip: "{count} plant(s) need maintenance today or are overdue",
+  dueTomorrowAlertStrip: "{count} plant(s) scheduled for tomorrow",
+  schedulePreviewText:
+    "Alert triggers every {days} day(s) after the last logged visit.",
+  noSchedulePreviewText: "No automatic recurring alert for this plant.",
+  // Client Contact (Top Header)
+  clientContactLabel: "Client Contact",
+  callClientBtn: "Call",
+  whatsappClientBtn: "WhatsApp",
+
+  // Unified Single Maintenance Status (Admin + Worker Shared)
+  maintDoneToday: "Done Today",
+  maintDoneTodayNextTomorrow: "Done Today • Next Tomorrow",
+  maintDoneTodayNextInDays: "Done Today • Next in {days} days",
+  maintDueToday: "Due Today",
+  maintDoneByShort: "Done by {name} • {date}",
+  maintPendingSyncShort: "Pending Sync",
+  maintViewAddExtraBtn: "View / Add Extra Visit",
+  maintLogNowBtn: "Log Maintenance",
+  maintUnitsPendingSummary: "{pending}/{total} Due",
+  maintUnitsAllDoneSummary: "All {total} Done",
 };
 
 export type TranslationKey = keyof typeof en;

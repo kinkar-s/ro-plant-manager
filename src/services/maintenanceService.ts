@@ -3,28 +3,57 @@ import { COLLECTIONS } from "@/constants/collections";
 import type { TranslationKey } from "@/constants/i18n";
 import { logAdminActivity } from "@/services/activityLogService";
 import { getTimestampMillis } from "@/services/inventoryService";
+import { buildLatestVisitsByUnit, LatestVisitRecord } from "@/utils/maintenanceSchedule";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
-    InventoryItem,
-    LocalUserSession,
-    MaintenanceLog,
-    MasterCodeCounters,
-    PartUsedLog,
-    Plant,
-    PlantUnit,
-    UnitDevice,
+  InventoryItem,
+  LocalUserSession,
+  MaintenanceLog,
+  MasterCodeCounters,
+  PartUsedLog,
+  Plant,
+  PlantUnit,
+  UnitDevice,
 } from "@/types/models";
 import {
-    collection,
-    doc,
-    getDoc,
-    getDocs,
-    query,
-    runTransaction,
-    serverTimestamp,
-    Timestamp,
-    updateDoc,
-    where,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  runTransaction,
+  serverTimestamp,
+  Timestamp,
+  updateDoc,
+  where,
 } from "firebase/firestore";
+
+const LATEST_VISITS_CACHE_KEY = "ro_latest_visits_by_unit_v1";
+
+export async function getCachedLatestVisitsByUnit(): Promise<
+  Record<string, LatestVisitRecord>
+> {
+  try {
+    const raw = await AsyncStorage.getItem(LATEST_VISITS_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, LatestVisitRecord>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function recordCachedLatestVisit(
+  log: Partial<MaintenanceLog>,
+): Promise<void> {
+  try {
+    const cached = await getCachedLatestVisitsByUnit();
+    const merged = buildLatestVisitsByUnit([log], [], cached);
+    await AsyncStorage.setItem(LATEST_VISITS_CACHE_KEY, JSON.stringify(merged));
+  } catch {
+    // Cache is an optimization only.
+  }
+}
 
 export class MaintenanceServiceError extends Error {
   constructor(public readonly translationKey: TranslationKey) {
@@ -70,7 +99,7 @@ export async function submitMaintenanceVisitOnline(
     new Set(draft.partsUsed.map((p) => p.itemId)),
   );
 
-  return runTransaction(db, async (tx) => {
+  const result = await runTransaction<SubmitVisitResult>(db, async (tx) => {
     // ------------------------------------------------------------------
     // PHASE 1: ALL READS FIRST (Strict Firestore Transaction Rule)
     // ------------------------------------------------------------------
@@ -306,6 +335,16 @@ export async function submitMaintenanceVisitOnline(
       hasStockIssue,
     };
   });
+
+  if (!result.alreadyExisted) {
+    void recordCachedLatestVisit(result.savedLog);
+    await touchPlantLastMaintenanceDate(
+      result.savedLog.plantId,
+      result.savedLog.maintenanceDate,
+    );
+  }
+
+  return result;
 }
 
 // ============================================================================
@@ -322,6 +361,77 @@ export async function getAllMaintenanceLogs(): Promise<MaintenanceLog[]> {
       (a, b) =>
         getTimestampMillis(b.performedAt) - getTimestampMillis(a.performedAt),
     );
+}
+
+export async function getSharedLatestVisitsByUnit(
+  plantIds?: string[],
+  isOnline = true,
+): Promise<{
+  logs: MaintenanceLog[];
+  latestByUnit: Record<string, LatestVisitRecord>;
+}> {
+  const cached = await getCachedLatestVisitsByUnit();
+  if (!isOnline) return { logs: [], latestByUnit: cached };
+
+  try {
+    const allLogs: MaintenanceLog[] = [];
+
+    if (plantIds) {
+      if (plantIds.length === 0)
+        return { logs: [], latestByUnit: {} };
+      for (let i = 0; i < plantIds.length; i += 30) {
+        const chunk = plantIds.slice(i, i + 30);
+        const snap = await getDocs(
+          query(
+            collection(db, COLLECTIONS.MAINTENANCE_LOGS),
+            where("plantId", "in", chunk),
+          ),
+        );
+        snap.docs.forEach((d) => {
+          allLogs.push({
+            ...(d.data() as Omit<MaintenanceLog, "maintenanceId">),
+            maintenanceId: d.id,
+          });
+        });
+      }
+
+      const freshForPlants = buildLatestVisitsByUnit(allLogs, [], {});
+      const plantIdSet = new Set(plantIds);
+      const nextCache: Record<string, LatestVisitRecord> = {};
+      Object.entries(cached).forEach(([unitId, record]) => {
+        if (!plantIdSet.has(record.plantId)) nextCache[unitId] = record;
+      });
+      Object.assign(nextCache, freshForPlants);
+      await AsyncStorage.setItem(
+        LATEST_VISITS_CACHE_KEY,
+        JSON.stringify(nextCache),
+      );
+      return { logs: allLogs, latestByUnit: freshForPlants };
+    }
+
+    const snap = await getDocs(
+      query(
+        collection(db, COLLECTIONS.MAINTENANCE_LOGS),
+        orderBy("maintenanceDate", "desc"),
+        limit(500),
+      ),
+    );
+    snap.docs.forEach((d) => {
+      allLogs.push({
+        ...(d.data() as Omit<MaintenanceLog, "maintenanceId">),
+        maintenanceId: d.id,
+      });
+    });
+    const latestByUnit = buildLatestVisitsByUnit(allLogs, [], {});
+    await AsyncStorage.setItem(
+      LATEST_VISITS_CACHE_KEY,
+      JSON.stringify(latestByUnit),
+    );
+    return { logs: allLogs, latestByUnit };
+  } catch (err) {
+    if (__DEV__) console.warn("Shared maintenance status fallback:", err);
+    return { logs: [], latestByUnit: cached };
+  }
 }
 
 export async function getMaintenanceLogsByWorker(
@@ -414,4 +524,24 @@ export async function toggleExpensePaidStatus(
     "EXPENSE_SETTLEMENT",
     `Marked ad-hoc expense on ${maintenanceId} as ${paid ? "paid" : "unpaid"}`,
   );
+}
+
+async function touchPlantLastMaintenanceDate(
+  plantId: string,
+  maintenanceDate: string,
+): Promise<void> {
+  try {
+    const plantRef = doc(db, COLLECTIONS.PLANTS, plantId);
+    const snap = await getDoc(plantRef);
+    if (!snap.exists()) return;
+    const current = (snap.data() as { lastMaintenanceDate?: string | null })
+      .lastMaintenanceDate;
+    if (!current || maintenanceDate >= current) {
+      await updateDoc(plantRef, {
+        lastMaintenanceDate: maintenanceDate,
+      });
+    }
+  } catch {
+    // Non-blocking: schedule utility still falls back to maintenanceLogs
+  }
 }

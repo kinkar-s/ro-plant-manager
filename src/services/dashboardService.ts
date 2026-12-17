@@ -5,6 +5,7 @@ import {
     fetchAndCacheWorkerAssets,
     getAllPlants,
     getCachedWorkerAssets,
+    getUnitsByPlant,
 } from "@/services/assetService";
 import {
     getAllInventoryItems,
@@ -13,14 +14,20 @@ import {
 import {
     getAllMaintenanceLogs,
     getMaintenanceLogsByWorker,
+    getSharedLatestVisitsByUnit,
 } from "@/services/maintenanceService";
 import { getAllUsers } from "@/services/userService";
 import {
     LocalUserSession,
     MaintenanceLog,
+    Plant,
     StockHistoryEntry,
 } from "@/types/models";
 import { getLocalDateString } from "@/utils/roCalculations";
+import {
+    buildLatestVisitsByUnit,
+    summarizePlantUnitsSchedule,
+} from "@/utils/maintenanceSchedule";
 import { collection, getDocs, limit, orderBy, query } from "firebase/firestore";
 
 export interface RecentFeedItem {
@@ -46,6 +53,8 @@ export interface DashboardSnapshot {
   // Worker metrics
   assignedPlants: number;
   pendingUnitsToday: number;
+  duePlantsCount: number;
+  dueTomorrowCount: number;
   // Unified Recent Feed
   recentFeed: RecentFeedItem[];
 }
@@ -78,6 +87,27 @@ export async function loadDashboardSnapshot(
     ]);
 
     const activePlants = plants.filter((p) => p.status === "active").length;
+    const unitGroups = await Promise.all(
+      plants.map((plant) => getUnitsByPlant(plant.plantId)),
+    );
+    const units = unitGroups.flat();
+    const shared = await getSharedLatestVisitsByUnit(undefined, isOnline);
+    const mergedLatestByUnit = buildLatestVisitsByUnit(
+      [],
+      pendingOfflineQueue,
+      shared.latestByUnit,
+    );
+    const scheduleInfos = plants.map((plant) =>
+      summarizePlantUnitsSchedule(
+        plant,
+        units.filter((unit) => unit.plantId === plant.plantId),
+        mergedLatestByUnit,
+      ),
+    );
+    const duePlantsCount = scheduleInfos.filter((info) => info.isUrgent).length;
+    const dueTomorrowCount = scheduleInfos.filter(
+      (info) => info.status === "due_tomorrow",
+    ).length;
     // All active users across Admin, Store Manager, and Worker roles
     const activeStaff = users.filter((u) => u.status === "active").length;
     // Active parts at or below minStockAlert (includes 0-stock items)
@@ -135,6 +165,8 @@ export async function loadDashboardSnapshot(
       todayStockMoves: 0,
       assignedPlants: 0,
       pendingUnitsToday: 0,
+      duePlantsCount,
+      dueTomorrowCount,
       recentFeed,
     };
   }
@@ -194,6 +226,8 @@ export async function loadDashboardSnapshot(
       todayStockMoves,
       assignedPlants: 0,
       pendingUnitsToday: 0,
+      duePlantsCount: 0,
+      dueTomorrowCount: 0,
       recentFeed,
     };
   }
@@ -204,6 +238,8 @@ export async function loadDashboardSnapshot(
   let assignedPlantsCount = session.assignedPlantIds.length;
   let totalUnitIds: string[] = [];
   let remoteLogs: MaintenanceLog[] = [];
+  let workerPlants: Plant[] = [];
+  let workerUnits: import("@/types/models").PlantUnit[] = [];
 
   if (isOnline) {
     const [cached, logs] = await Promise.all([
@@ -211,6 +247,8 @@ export async function loadDashboardSnapshot(
       getMaintenanceLogsByWorker(session.userId),
     ]);
     assignedPlantsCount = cached.plants.length;
+    workerPlants = cached.plants;
+    workerUnits = Object.values(cached.unitsByPlantId).flat();
     totalUnitIds = cached.plants.flatMap((p) =>
       (cached.unitsByPlantId[p.plantId] ?? [])
         .filter((u) => u.status !== "inactive")
@@ -221,6 +259,8 @@ export async function loadDashboardSnapshot(
     const cached = await getCachedWorkerAssets();
     if (cached) {
       assignedPlantsCount = cached.plants.length;
+      workerPlants = cached.plants;
+      workerUnits = Object.values(cached.unitsByPlantId).flat();
       totalUnitIds = cached.plants.flatMap((p) =>
         (cached.unitsByPlantId[p.plantId] ?? [])
           .filter((u) => u.status !== "inactive")
@@ -241,6 +281,28 @@ export async function loadDashboardSnapshot(
   const loggedUnitIds = new Set(todayLogs.map((l) => l.unitId));
   const pendingUnitsToday = totalUnitIds.filter(
     (id) => !loggedUnitIds.has(id),
+  ).length;
+  const shared = await getSharedLatestVisitsByUnit(
+    workerPlants.map((plant) => plant.plantId),
+    isOnline,
+  );
+  const mergedLatestByUnit = buildLatestVisitsByUnit(
+    [],
+    pendingOfflineQueue,
+    shared.latestByUnit,
+  );
+  const workerScheduleInfos = workerPlants.map((plant) =>
+    summarizePlantUnitsSchedule(
+      plant,
+      workerUnits.filter((unit) => unit.plantId === plant.plantId),
+      mergedLatestByUnit,
+    ),
+  );
+  const duePlantsCount = workerScheduleInfos.filter(
+    (info) => info.isUrgent,
+  ).length;
+  const dueTomorrowCount = workerScheduleInfos.filter(
+    (info) => info.status === "due_tomorrow",
   ).length;
 
   const recentFeed: RecentFeedItem[] = mergedLogs.slice(0, 6).map((log) => ({
@@ -263,6 +325,8 @@ export async function loadDashboardSnapshot(
     todayStockMoves: 0,
     assignedPlants: assignedPlantsCount,
     pendingUnitsToday,
+    duePlantsCount,
+    dueTomorrowCount,
     recentFeed,
   };
 }

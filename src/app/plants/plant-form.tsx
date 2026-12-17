@@ -66,6 +66,7 @@ export default function PlantFormScreen() {
   const [maxProductTds, setMaxProductTds] = useState("100");
   const [minPressure, setMinPressure] = useState("6");
   const [maxPressure, setMaxPressure] = useState("14");
+  const [maintenanceIntervalDays, setMaintenanceIntervalDays] = useState("");
   const [status, setStatus] = useState<AssetStatus>("active");
 
   useFocusEffect(
@@ -95,6 +96,12 @@ export default function PlantFormScreen() {
             );
             setMaxPressure(
               String(existing.thresholds?.maxOperatingPressure ?? 14),
+            );
+            setMaintenanceIntervalDays(
+              existing.maintenanceIntervalDays &&
+                existing.maintenanceIntervalDays > 0
+                ? String(existing.maintenanceIntervalDays)
+                : "",
             );
             setStatus(existing.status);
           }
@@ -132,6 +139,7 @@ export default function PlantFormScreen() {
 
     setSaving(true);
     try {
+      const parsedInterval = Number(maintenanceIntervalDays);
       const payload = {
         clientId,
         clientName,
@@ -149,6 +157,10 @@ export default function PlantFormScreen() {
                 maxOperatingPressure: Number(maxPressure) || 14,
               }),
         },
+        maintenanceIntervalDays:
+          Number.isFinite(parsedInterval) && parsedInterval > 0
+            ? Math.floor(parsedInterval)
+            : null,
         status,
       };
 
@@ -357,6 +369,56 @@ export default function PlantFormScreen() {
               </View>
             </View>
           ) : null}
+
+          <Text style={[styles.label, { color: colors.text }]}>
+            {t("maintenanceScheduleLabel")}
+          </Text>
+          <View style={styles.chipsRow}>
+            {[
+              { days: "", label: t("noFixedSchedule") },
+              { days: "1", label: t("scheduleDaily") },
+              { days: "2", label: t("scheduleEvery2Days") },
+              { days: "3", label: t("scheduleEvery3Days") },
+              { days: "7", label: t("scheduleWeekly") },
+            ].map((preset) => (
+              <SelectChip
+                key={preset.days || "none"}
+                label={preset.label}
+                selected={maintenanceIntervalDays === preset.days}
+                onPress={() => setMaintenanceIntervalDays(preset.days)}
+              />
+            ))}
+          </View>
+
+          <AppInput
+            label={t("customIntervalDaysLabel")}
+            value={maintenanceIntervalDays}
+            onChangeText={(v) =>
+              setMaintenanceIntervalDays(v.replace(/\D/g, "").slice(0, 3))
+            }
+            keyboardType="number-pad"
+            placeholder={t("customIntervalPlaceholder")}
+          />
+
+          <Text
+            style={{
+              color:
+                Number(maintenanceIntervalDays) > 0
+                  ? colors.primary
+                  : colors.textMuted,
+              fontSize: 12,
+              fontWeight: "600",
+              marginTop: -8,
+              marginBottom: 14,
+            }}
+          >
+            {Number(maintenanceIntervalDays) > 0
+              ? t("schedulePreviewText").replace(
+                  "{days}",
+                  String(Math.floor(Number(maintenanceIntervalDays))),
+                )
+              : t("noSchedulePreviewText")}
+          </Text>
 
           <Text style={[styles.label, { color: colors.text }]}>Status</Text>
           <View style={styles.chipsRow}>

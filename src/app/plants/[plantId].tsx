@@ -9,15 +9,27 @@ import {
 } from "@/components/ui/BaseUI";
 import { useAuth } from "@/context/AuthContext";
 import { useAppTheme, useI18n } from "@/context/SettingsContext";
+import { useSync } from "@/context/SyncContext";
 import {
     getCachedWorkerAssets,
+    getClientById,
     getPlantById,
     getUnitsByPlant,
     syncPlantWorkerAssignments,
 } from "@/services/assetService";
+import { getSharedLatestVisitsByUnit } from "@/services/maintenanceService";
 import { getAllUsers } from "@/services/userService";
-import { Plant, PlantUnit, User } from "@/types/models";
+import { Client, Plant, PlantUnit, User } from "@/types/models";
 import { showNotice } from "@/utils/alerts";
+import {
+    buildLatestVisitsByUnit,
+    evaluateMaintenanceSchedule,
+    formatScheduleFrequency,
+    formatShortYmd,
+    getScheduleAlertVisual,
+    LatestVisitRecord,
+    summarizePlantUnitsSchedule,
+} from "@/utils/maintenanceSchedule";
 import { Ionicons } from "@expo/vector-icons";
 import {
     Redirect,
@@ -25,9 +37,10 @@ import {
     useFocusEffect,
     useLocalSearchParams,
 } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
     ActivityIndicator,
+    Linking,
     Pressable,
     StyleSheet,
     Text,
@@ -41,6 +54,7 @@ export default function PlantDetailScreen() {
   const { session, isOnline } = useAuth();
   const { colors } = useAppTheme();
   const { t } = useI18n();
+  const { pendingQueue } = useSync();
 
   const isAdmin = session?.role === "admin";
   const [tab, setTab] = useState<DetailTab>("units");
@@ -52,6 +66,10 @@ export default function PlantDetailScreen() {
   const [workers, setWorkers] = useState<User[]>([]);
   const [selectedWorkerIds, setSelectedWorkerIds] = useState<string[]>([]);
   const [expandedUnitId, setExpandedUnitId] = useState<string | null>(null);
+  const [clientInfo, setClientInfo] = useState<Client | null>(null);
+  const [sharedLatestByUnit, setSharedLatestByUnit] = useState<
+    Record<string, LatestVisitRecord>
+  >({});
 
   useFocusEffect(
     useCallback(() => {
@@ -65,6 +83,18 @@ export default function PlantDetailScreen() {
               cached?.plants.find((p) => p.plantId === plantId) ?? null;
             setPlant(cachedPlant);
             setUnits(cached?.unitsByPlantId[plantId] ?? []);
+            if (cachedPlant?.clientId) {
+              setClientInfo(await getClientById(cachedPlant.clientId, false));
+            } else {
+              setClientInfo(null);
+            }
+            if (cachedPlant) {
+              const visitRes = await getSharedLatestVisitsByUnit(
+                [cachedPlant.plantId],
+                false,
+              );
+              setSharedLatestByUnit(visitRes.latestByUnit);
+            }
             return;
           }
 
@@ -75,9 +105,20 @@ export default function PlantDetailScreen() {
           ]);
           setPlant(p);
           setUnits(unitList);
-          if (unitList.length > 0 && !expandedUnitId) {
-            setExpandedUnitId(unitList[0].unitId);
+          if (p?.clientId) {
+            const [foundClient, visitRes] = await Promise.all([
+              getClientById(p.clientId, isOnline),
+              getSharedLatestVisitsByUnit([p.plantId], isOnline),
+            ]);
+            setClientInfo(foundClient);
+            setSharedLatestByUnit(visitRes.latestByUnit);
+          } else {
+            setClientInfo(null);
+            setSharedLatestByUnit({});
           }
+          setExpandedUnitId((current) =>
+            unitList.length > 0 && !current ? unitList[0].unitId : current,
+          );
           if (isAdmin) {
             setWorkers(
               userList.filter(
@@ -95,6 +136,15 @@ export default function PlantDetailScreen() {
       void load();
     }, [plantId, isAdmin, isOnline, t]),
   );
+
+  const mergedLatestByUnit = useMemo(
+    () => buildLatestVisitsByUnit([], pendingQueue, sharedLatestByUnit),
+    [pendingQueue, sharedLatestByUnit],
+  );
+  const plantSched =
+    plant
+      ? summarizePlantUnitsSchedule(plant, units, mergedLatestByUnit)
+      : null;
 
   if (!session) return <Redirect href="/login" />;
 
@@ -132,6 +182,18 @@ export default function PlantDetailScreen() {
     }
 
     router.replace("/plants" as never);
+  };
+
+  const clientDigits = (clientInfo?.contactNumber ?? "").replace(/\D/g, "");
+  const handleCallClient = () => {
+    if (!clientDigits) return;
+    void Linking.openURL(`tel:${clientDigits}`).catch(() => {});
+  };
+  const handleWhatsAppClient = () => {
+    if (!clientDigits) return;
+    const waPhone =
+      clientDigits.length === 10 ? `91${clientDigits}` : clientDigits;
+    void Linking.openURL(`https://wa.me/${waPhone}`).catch(() => {});
   };
 
   return (
@@ -173,8 +235,98 @@ export default function PlantDetailScreen() {
           <HeroBanner
             eyebrow={`${plant.plantCode} • ${plant.plantType.toUpperCase()}`}
             title={plant.plantName}
-            subtitle={`${plant.clientName} • ${plant.locationName} • ${plant.capacityLph} LPH`}
+            subtitle={`${plant.clientName} • ${plant.locationName} • ${plant.capacityLph} LPH${
+              clientInfo?.contactNumber
+                ? ` • ${clientInfo.contactNumber}`
+                : ""
+            }`}
           />
+
+          {clientInfo?.contactNumber ? (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 10,
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                borderWidth: 1,
+                borderRadius: 14,
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+                marginTop: -6,
+                marginBottom: 14,
+              }}
+            >
+              <Ionicons
+                name="person-circle-outline"
+                size={22}
+                color={colors.primary}
+              />
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={{
+                    color: colors.textMuted,
+                    fontSize: 11,
+                    fontWeight: "700",
+                  }}
+                >
+                  {t("clientContactLabel")}
+                  {clientInfo.contactPerson
+                    ? ` • ${clientInfo.contactPerson}`
+                    : ""}
+                </Text>
+                <Text
+                  style={{
+                    color: colors.text,
+                    fontSize: 15,
+                    fontWeight: "800",
+                    fontVariant: ["tabular-nums"],
+                  }}
+                >
+                  {clientInfo.contactNumber}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                onPress={handleCallClient}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 5,
+                  backgroundColor: colors.primary,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  borderRadius: 10,
+                }}
+              >
+                <Ionicons name="call" size={14} color="#FFFFFF" />
+                <Text
+                  style={{ color: "#FFFFFF", fontSize: 12.5, fontWeight: "800" }}
+                >
+                  {t("callClientBtn")}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={handleWhatsAppClient}
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 10,
+                  backgroundColor: colors.successSoft,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons
+                  name="logo-whatsapp"
+                  size={18}
+                  color={colors.success}
+                />
+              </Pressable>
+            </View>
+          ) : null}
 
           {/* Section Tabs */}
           <View style={styles.tabRow}>
@@ -238,6 +390,12 @@ export default function PlantDetailScreen() {
                   const activeDevices = unit.devices.filter(
                     (d) => d.status !== "inactive",
                   );
+                  const unitSched = evaluateMaintenanceSchedule(
+                    plant,
+                    mergedLatestByUnit[unit.unitId] ?? null,
+                    unit.unitId,
+                  );
+                  const unitVisual = getScheduleAlertVisual(unitSched, t);
                   return (
                     <AppCard key={unit.unitId} style={styles.unitCard}>
                       <Pressable
@@ -274,6 +432,30 @@ export default function PlantDetailScreen() {
                               {unit.powerConfiguration}
                             </Text>
                           ) : null}
+                          {unitSched.lastVisit ? (
+                            <Text
+                              style={{
+                                color: colors.textMuted,
+                                fontSize: 11,
+                                marginTop: 3,
+                              }}
+                            >
+                              {t("maintDoneByShort")
+                                .replace(
+                                  "{name}",
+                                  unitSched.lastVisit.performedByName,
+                                )
+                                .replace(
+                                  "{date}",
+                                  formatShortYmd(
+                                    unitSched.lastVisit.maintenanceDate,
+                                  ),
+                                )}
+                              {unitSched.lastVisit.isPendingSync
+                                ? ` • ${t("maintPendingSyncShort")}`
+                                : ""}
+                            </Text>
+                          ) : null}
                         </View>
 
                         <View style={{ alignItems: "flex-end", gap: 6 }}>
@@ -287,6 +469,12 @@ export default function PlantDetailScreen() {
                               unit.status === "active" ? "success" : "warning"
                             }
                           />
+                          {unit.status !== "inactive" ? (
+                            <StatusPill
+                              label={unitVisual.label}
+                              tone={unitVisual.tone}
+                            />
+                          ) : null}
                           <Ionicons
                             name={isOpen ? "chevron-up" : "chevron-down"}
                             size={18}
@@ -352,7 +540,14 @@ export default function PlantDetailScreen() {
                           {isAdmin ? (
                             <View style={{ marginTop: 12 }}>
                               <AppButton
-                                label={t("logVisitBtn")}
+                                label={
+                                  unitSched.isDoneForCycle
+                                    ? t("maintViewAddExtraBtn")
+                                    : t("maintLogNowBtn")
+                                }
+                                variant={
+                                  unitSched.isDoneForCycle ? "outline" : "primary"
+                                }
                                 onPress={() =>
                                   router.push({
                                     pathname: "/maintenance/log-visit",
@@ -400,6 +595,55 @@ export default function PlantDetailScreen() {
                 label={t("plantType")}
                 value={`${plant.plantType} (${plant.capacityLph} LPH)`}
               />
+              {(() => {
+                const sched = plantSched;
+                const visual = sched
+                  ? getScheduleAlertVisual(sched, t)
+                  : null;
+                if (!sched || !visual) {
+                  return (
+                    <InfoField
+                      label={t("maintenanceScheduleLabel")}
+                      value={formatScheduleFrequency(
+                        plant.maintenanceIntervalDays,
+                        t,
+                      )}
+                    />
+                  );
+                }
+                return (
+                  <>
+                    <InfoField
+                      label={t("maintenanceScheduleLabel")}
+                      value={formatScheduleFrequency(
+                        plant.maintenanceIntervalDays,
+                        t,
+                      )}
+                    />
+                    {sched.hasSchedule ? (
+                      <>
+                        <InfoField
+                          label={t("maintLastVisitShort")}
+                          value={
+                            sched.lastVisitDate
+                              ? formatShortYmd(sched.lastVisitDate)
+                              : "—"
+                          }
+                        />
+                        <InfoField
+                          label={`${t("maintNextDueShort")} (${visual.label})`}
+                          value={
+                            sched.nextDueDate
+                              ? formatShortYmd(sched.nextDueDate)
+                              : "—"
+                          }
+                          accentValue={sched.isUrgent}
+                        />
+                      </>
+                    ) : null}
+                  </>
+                );
+              })()}
               <InfoField
                 label={t("maxProductTds")}
                 value={`${plant.thresholds?.maxProductTds ?? 100} ppm`}

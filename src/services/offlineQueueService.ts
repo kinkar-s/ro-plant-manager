@@ -1,4 +1,7 @@
-import { submitMaintenanceVisitOnline } from "@/services/maintenanceService";
+import {
+  recordCachedLatestVisit,
+  submitMaintenanceVisitOnline,
+} from "@/services/maintenanceService";
 import { MaintenanceLog } from "@/types/models";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
@@ -61,6 +64,7 @@ export async function syncOfflineMaintenanceQueue(): Promise<SyncRunSummary> {
       const res = await submitMaintenanceVisitOnline(item, {
         isOfflineSync: true,
       });
+      await recordCachedLatestVisit(res.savedLog);
       syncedCount += 1;
       if (res.hasStockIssue) stockReviewCount += 1;
     } catch {

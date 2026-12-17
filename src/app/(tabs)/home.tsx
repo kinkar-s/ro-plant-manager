@@ -42,6 +42,8 @@ const EMPTY_SNAPSHOT: DashboardSnapshot = {
   todayStockMoves: 0,
   assignedPlants: 0,
   pendingUnitsToday: 0,
+  duePlantsCount: 0,
+  dueTomorrowCount: 0,
   recentFeed: [],
 };
 
@@ -490,6 +492,44 @@ export default function HomeScreen() {
             >
               {snapshot.lowStockParts} {t("lowStockParts")} •{" "}
               {t("alertLowStockNote")}
+            </Text>
+            <Ionicons
+              name="chevron-forward"
+              size={16}
+              color={accents.rose.iconBg}
+            />
+          </Pressable>
+        ) : null}
+
+        {snapshot.duePlantsCount > 0 ? (
+          <Pressable
+            onPress={() =>
+              router.push({
+                pathname: "/(tabs)/maintenance",
+                params: { tab: "units" },
+              } as never)
+            }
+            style={[
+              styles.alertStrip,
+              {
+                backgroundColor: accents.rose.cardBg,
+                borderColor: accents.rose.iconBg,
+              },
+            ]}
+          >
+            <Ionicons name="flag" size={16} color={accents.rose.iconBg} />
+            <Text
+              style={{
+                flex: 1,
+                color: accents.rose.valueColor,
+                fontSize: 12.5,
+                fontWeight: "800",
+              }}
+            >
+              {t("duePlantsAlertStrip").replace(
+                "{count}",
+                String(snapshot.duePlantsCount),
+              )}
             </Text>
             <Ionicons
               name="chevron-forward"

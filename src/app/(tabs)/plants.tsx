@@ -6,16 +6,29 @@ import {
 } from "@/components/ui/BaseUI";
 import { useAuth } from "@/context/AuthContext";
 import { useAppTheme, useI18n } from "@/context/SettingsContext";
+import { useSync } from "@/context/SyncContext";
 import {
     fetchAndCacheWorkerAssets,
     getAllClients,
     getAllPlants,
     getCachedWorkerAssets,
+    getUnitsByPlant,
 } from "@/services/assetService";
-import { Client, Plant } from "@/types/models";
+import { getSharedLatestVisitsByUnit } from "@/services/maintenanceService";
+import { Client, Plant, PlantUnit } from "@/types/models";
 import { showNotice } from "@/utils/alerts";
+import {
+    buildLatestVisitsByUnit,
+    compareByScheduleUrgency,
+    formatScheduleFrequency,
+    formatShortYmd,
+    getScheduleAlertVisual,
+    LatestVisitRecord,
+    MaintenanceScheduleInfo,
+    summarizePlantUnitsSchedule,
+} from "@/utils/maintenanceSchedule";
 import { Ionicons } from "@expo/vector-icons";
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import {
     ActivityIndicator,
@@ -35,12 +48,19 @@ export default function PlantsHubScreen() {
   const { session, isOnline } = useAuth();
   const { colors } = useAppTheme();
   const { t } = useI18n();
+  const { pendingQueue } = useSync();
+  const { filter: routeFilter } = useLocalSearchParams<{ filter?: string }>();
 
   const isAdmin = session?.role === "admin";
   const [mode, setMode] = useState<HubMode>("plants");
   const [plants, setPlants] = useState<Plant[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
+  const [units, setUnits] = useState<PlantUnit[]>([]);
+  const [sharedLatestByUnit, setSharedLatestByUnit] = useState<
+    Record<string, LatestVisitRecord>
+  >({});
   const [search, setSearch] = useState("");
+  const [onlyDue, setOnlyDue] = useState(routeFilter === "due");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -52,19 +72,43 @@ export default function PlantsHubScreen() {
 
       try {
         if (isAdmin) {
-          const [plantList, clientList] = await Promise.all([
+          const [plantList, clientList, shared] = await Promise.all([
             getAllPlants(),
             getAllClients(),
+            getSharedLatestVisitsByUnit(undefined, isOnline),
           ]);
           setPlants(plantList);
           setClients(clientList);
+          setSharedLatestByUnit(shared.latestByUnit);
+          const unitGroups = await Promise.all(
+            plantList.map((plant) => getUnitsByPlant(plant.plantId)),
+          );
+          setUnits(unitGroups.flat());
         } else {
           if (isOnline) {
             const cached = await fetchAndCacheWorkerAssets(session.userId);
             setPlants(cached.plants);
+            setUnits(
+              Object.values(cached.unitsByPlantId).flat(),
+            );
+            const shared = await getSharedLatestVisitsByUnit(
+              cached.plants.map((p) => p.plantId),
+              true,
+            );
+            setSharedLatestByUnit(shared.latestByUnit);
           } else {
             const cached = await getCachedWorkerAssets();
             setPlants(cached?.plants ?? []);
+            setUnits(
+              cached
+                ? Object.values(cached.unitsByPlantId).flat()
+                : [],
+            );
+            const shared = await getSharedLatestVisitsByUnit(
+              (cached?.plants ?? []).map((p) => p.plantId),
+              false,
+            );
+            setSharedLatestByUnit(shared.latestByUnit);
           }
         }
       } catch {
@@ -88,18 +132,53 @@ export default function PlantsHubScreen() {
     }, [loadData]),
   );
 
+  const mergedLatestByUnit = useMemo(
+    () => buildLatestVisitsByUnit([], pendingQueue, sharedLatestByUnit),
+    [pendingQueue, sharedLatestByUnit],
+  );
+
+  const scheduleByPlantId = useMemo(() => {
+    const map: Record<string, MaintenanceScheduleInfo> = {};
+    plants.forEach((plant) => {
+      map[plant.plantId] = summarizePlantUnitsSchedule(
+        plant,
+        units.filter((u) => u.plantId === plant.plantId),
+        mergedLatestByUnit,
+      );
+    });
+    return map;
+  }, [plants, units, mergedLatestByUnit]);
+
+  const duePlantCount = useMemo(
+    () => plants.filter((p) => scheduleByPlantId[p.plantId]?.isUrgent).length,
+    [plants, scheduleByPlantId],
+  );
+
   const filteredPlants = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return plants;
-    return plants.filter(
-      (p) =>
-        p.plantName.toLowerCase().includes(q) ||
-        p.plantCode.toLowerCase().includes(q) ||
-        p.clientName.toLowerCase().includes(q) ||
-        p.locationName.toLowerCase().includes(q) ||
-        p.plantType.toLowerCase().includes(q),
-    );
-  }, [plants, search]);
+    return plants
+      .filter((p) => {
+        if (onlyDue && !scheduleByPlantId[p.plantId]?.isUrgent) return false;
+        if (!q) return true;
+        return (
+          p.plantName.toLowerCase().includes(q) ||
+          p.plantCode.toLowerCase().includes(q) ||
+          p.clientName.toLowerCase().includes(q) ||
+          p.locationName.toLowerCase().includes(q) ||
+          p.plantType.toLowerCase().includes(q)
+        );
+      })
+      .slice()
+      .sort((a, b) => {
+        const infoA = scheduleByPlantId[a.plantId];
+        const infoB = scheduleByPlantId[b.plantId];
+        if (infoA && infoB) {
+          const diff = compareByScheduleUrgency(infoA, infoB);
+          if (diff !== 0) return diff;
+        }
+        return a.plantName.localeCompare(b.plantName);
+      });
+  }, [plants, search, onlyDue, scheduleByPlantId]);
 
   const filteredClients = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -220,6 +299,21 @@ export default function PlantsHubScreen() {
           ) : null}
         </View>
 
+        {(mode === "plants" || !isAdmin) && duePlantCount > 0 ? (
+          <View style={styles.modeRow}>
+            <SelectChip
+              label={`${t("allPlants")} (${plants.length})`}
+              selected={!onlyDue}
+              onPress={() => setOnlyDue(false)}
+            />
+            <SelectChip
+              label={`${t("filterDueNow")} (${duePlantCount})`}
+              selected={onlyDue}
+              onPress={() => setOnlyDue(true)}
+            />
+          </View>
+        ) : null}
+
         {loading ? (
           <AppCard>
             <ActivityIndicator
@@ -291,6 +385,47 @@ export default function PlantsHubScreen() {
                       tone={statusTone(plant.status)}
                     />
                   </View>
+                  {(() => {
+                    const sched = scheduleByPlantId[plant.plantId];
+                    if (!sched || (!sched.hasSchedule && sched.status !== "done_today"))
+                      return null;
+                    const visual = getScheduleAlertVisual(sched, t);
+                    return (
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          marginTop: 10,
+                          paddingTop: 8,
+                          borderTopWidth: 1,
+                          borderTopColor: colors.divider,
+                          gap: 8,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: colors.textMuted,
+                            fontSize: 11.5,
+                            fontWeight: "600",
+                            flex: 1,
+                          }}
+                        >
+                          {formatScheduleFrequency(
+                            plant.maintenanceIntervalDays,
+                            t,
+                          )}
+                          {sched.nextDueDate
+                            ? ` • ${t("maintNextDueShort")}: ${formatShortYmd(sched.nextDueDate)}`
+                            : ""}
+                        </Text>
+                        <StatusPill
+                          label={visual.label}
+                          tone={visual.tone}
+                        />
+                      </View>
+                    );
+                  })()}
                 </AppCard>
               </Pressable>
             ))

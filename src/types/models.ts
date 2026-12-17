@@ -150,6 +150,9 @@ export interface Plant {
   assignedWorkerIds: string[];
   status: AssetStatus;
   remarks?: string;
+  // Plant-wise recurring maintenance schedule
+  maintenanceIntervalDays?: number | null; // e.g. 1, 2, 3, 7, 15 (null/0 = no fixed schedule)
+  lastMaintenanceDate?: string | null; // "YYYY-MM-DD" updated automatically on every visit
   createdBy: string;
   createdByName: string;
   createdAt: FirestoreTimestamp;

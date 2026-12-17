@@ -3,37 +3,38 @@ import { COLLECTIONS } from "@/constants/collections";
 import { logAdminActivity } from "@/services/activityLogService";
 import { getNextSequentialCode } from "@/services/counterService";
 import {
-    AssetStatus,
-    Client,
-    ClientType,
-    LocalUserSession,
-    Location,
-    Plant,
-    PlantAssignment,
-    PlantThresholds,
-    PlantType,
-    PlantUnit,
-    RecordStatus,
-    UnitDevice,
-    User,
+  AssetStatus,
+  Client,
+  ClientType,
+  LocalUserSession,
+  Location,
+  Plant,
+  PlantAssignment,
+  PlantThresholds,
+  PlantType,
+  PlantUnit,
+  RecordStatus,
+  UnitDevice,
+  User,
 } from "@/types/models";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
-    addDoc,
-    arrayRemove,
-    arrayUnion,
-    collection,
-    doc,
-    getDoc,
-    getDocs,
-    query,
-    serverTimestamp,
-    updateDoc,
-    where,
-    writeBatch,
+  addDoc,
+  arrayRemove,
+  arrayUnion,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+  writeBatch,
 } from "firebase/firestore";
 
 const WORKER_ASSETS_CACHE_KEY = "ro_worker_cached_assets_v1";
+const CLIENT_CACHE_PREFIX = "ro_client_cache_v1_";
 
 // ============================================================================
 // CLIENTS
@@ -43,6 +44,41 @@ export async function getAllClients(): Promise<Client[]> {
   return snap.docs
     .map((d) => ({ ...(d.data() as Omit<Client, "clientId">), clientId: d.id }))
     .sort((a, b) => a.clientName.localeCompare(b.clientName));
+}
+
+export async function getCachedClientById(
+  clientId: string,
+): Promise<Client | null> {
+  if (!clientId) return null;
+  try {
+    const raw = await AsyncStorage.getItem(`${CLIENT_CACHE_PREFIX}${clientId}`);
+    return raw ? (JSON.parse(raw) as Client) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getClientById(
+  clientId: string,
+  isOnline = true,
+): Promise<Client | null> {
+  if (!clientId) return null;
+  if (!isOnline) return getCachedClientById(clientId);
+  try {
+    const snap = await getDoc(doc(db, COLLECTIONS.CLIENTS, clientId));
+    if (!snap.exists()) return getCachedClientById(clientId);
+    const clientData: Client = {
+      ...(snap.data() as Omit<Client, "clientId">),
+      clientId: snap.id,
+    };
+    await AsyncStorage.setItem(
+      `${CLIENT_CACHE_PREFIX}${clientId}`,
+      JSON.stringify(clientData),
+    );
+    return clientData;
+  } catch {
+    return getCachedClientById(clientId);
+  }
 }
 
 export interface ClientFormInput {
@@ -264,6 +300,7 @@ export interface PlantFormInput {
   thresholds?: PlantThresholds;
   status: AssetStatus;
   remarks?: string;
+  maintenanceIntervalDays?: number | null;
 }
 
 export async function createPlant(
@@ -291,6 +328,11 @@ export async function createPlant(
     assignedWorkerIds: [] as string[],
     status: input.status,
     remarks: input.remarks?.trim() || "",
+    maintenanceIntervalDays:
+      input.maintenanceIntervalDays && input.maintenanceIntervalDays > 0
+        ? Math.floor(input.maintenanceIntervalDays)
+        : null,
+    lastMaintenanceDate: null,
     createdBy: actor.userId,
     createdByName: actor.fullName,
     createdAt: serverTimestamp(),
@@ -332,6 +374,10 @@ export async function updatePlant(
     thresholds: input.thresholds ?? {},
     status: input.status,
     remarks: input.remarks?.trim() || "",
+    maintenanceIntervalDays:
+      input.maintenanceIntervalDays && input.maintenanceIntervalDays > 0
+        ? Math.floor(input.maintenanceIntervalDays)
+        : null,
     updatedBy: actor.userId,
     updatedAt: serverTimestamp(),
   });
@@ -549,6 +595,13 @@ export async function fetchAndCacheWorkerAssets(
     plants.map(async (p) => {
       unitsByPlantId[p.plantId] = await getUnitsByPlant(p.plantId);
     }),
+  );
+
+  const uniqueClientIds = Array.from(
+    new Set(plants.map((p) => p.clientId).filter(Boolean)),
+  );
+  await Promise.all(
+    uniqueClientIds.map((clientId) => getClientById(clientId, true)),
   );
 
   const payload: CachedWorkerAssets = {
